@@ -11,5 +11,6 @@ For multi-pattern and advanced usage, see [`../Advanced/`](../Advanced/); for re
 | [UART](UART/) | ESP32; jumper TX=17 to RX=16 | Writes a line and reads loopback bytes |
 | [I2SAudio](I2SAudio/) | M5Stack Core2 V1.1 / CoreS3 speaker | Plays a 440 Hz sine wave |
 | [Bytecode](Bytecode/) | ESP32 / ESP32-S3 (no external wiring) | Runs a `constexpr` ROM script (`cx::makeScript`) directly from flash |
+| [Display](Display/) | ESP32 SPI LCD (SCLK=18, MOSI=23, MISO=19, CS=14, D/C=27, RST=33, BL=32) | Wraps `esp_lcd` with `EspLcdDisplay` and draws color bars + animated tile via `DisplayHandle` |
 
 For API contracts, start at the [specification map](../../../spec/README.md).

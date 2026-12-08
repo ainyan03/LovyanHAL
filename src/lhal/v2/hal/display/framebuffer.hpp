@@ -7,6 +7,7 @@
 
 #include "../../../../lhal_if/v2/image/display.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -43,6 +44,9 @@ public:
         if (!(bpp == 1u || bpp == 2u || bpp == 4u || bpp == 8u || bpp == 16u || bpp == 24u || bpp == 32u)) {
             return LHAL_IF_V2_UNSUPPORTED;
         }
+        if (!isFormatConsistent(format)) {
+            return LHAL_IF_V2_INVALID_ARGUMENT;
+        }
 
         _data         = static_cast<uint8_t*>(buffer);
         _format       = format;
@@ -52,9 +56,13 @@ public:
         _locked       = false;
         _has_dirty    = false;
         _dirty_rect   = {0u, 0u, 0u, 0u};
-        _token        = (_next_token == 0u) ? 1u : _next_token;
-        _next_token   = (_token + 1u == 0u) ? 1u : (_token + 1u);
+        _token        = nextToken();
         return LHAL_IF_V2_OK;
+    }
+
+    bool isLocked() const noexcept
+    {
+        return _locked;
     }
 
     /// Optionally attach an externally owned palette storage buffer for EXT_PALETTE.
@@ -74,9 +82,12 @@ public:
     /// Invalidate active handle token.
     void end() noexcept
     {
-        _token  = 0u;
-        _data   = nullptr;
-        _locked = false;
+        _token            = 0u;
+        _data             = nullptr;
+        _locked           = false;
+        _palette_data     = nullptr;
+        _palette_format   = nullptr;
+        _palette_capacity = 0u;
     }
 
     lhal_if::v2::DisplayHandle handle() noexcept
@@ -107,6 +118,32 @@ private:
     static uint32_t absStride(int32_t s) noexcept
     {
         return (s < 0) ? static_cast<uint32_t>(-static_cast<int64_t>(s)) : static_cast<uint32_t>(s);
+    }
+
+    static bool isFormatConsistent(lhal_if_v2_pixel_format_t format) noexcept
+    {
+        if (format == nullptr) {
+            return false;
+        }
+        const uint8_t bpp = format->bits_per_pixel;
+        if (bpp >= 8u) {
+            return format->pixels_per_unit == 1u && format->bytes_per_unit == format->bytes_per_pixel &&
+                   static_cast<uint32_t>(format->bytes_per_pixel) * 8u == static_cast<uint32_t>(bpp);
+        }
+        if (bpp == 0u || (8u % bpp) != 0u) {
+            return false;
+        }
+        return format->bytes_per_unit == 1u && format->pixels_per_unit == static_cast<uint8_t>(8u / bpp);
+    }
+
+    static uint64_t nextToken() noexcept
+    {
+        static std::atomic<uint32_t> counter{1u};
+        uint32_t v = counter.fetch_add(1u, std::memory_order_relaxed);
+        if (v == 0u) {
+            v = counter.fetch_add(1u, std::memory_order_relaxed);
+        }
+        return static_cast<uint64_t>(v);
     }
 
     bool checkToken(uint64_t token) const noexcept
@@ -341,28 +378,13 @@ private:
                 uint8_t* p    = dst_row + static_cast<size_t>(rect->x) * 2u;
                 uint16_t px16 = 0u;
                 std::memcpy(&px16, c, 2u);
-                if ((reinterpret_cast<uintptr_t>(p) & 1u) == 0u) {
-                    auto* p16 = reinterpret_cast<uint16_t*>(p);
-                    size_t n  = rect->w;
-                    if (n > 0u && (reinterpret_cast<uintptr_t>(p16) & 2u) != 0u) {
-                        *p16++ = px16;
-                        --n;
-                    }
-                    const uint32_t pair32 = static_cast<uint32_t>(px16) | (static_cast<uint32_t>(px16) << 16);
-                    auto* p32             = reinterpret_cast<uint32_t*>(p16);
-                    const size_t pairs    = n >> 1;
-                    for (size_t i = 0u; i < pairs; ++i) {
-                        p32[i] = pair32;
-                    }
-                    if ((n & 1u) != 0u) {
-                        p16[pairs << 1] = px16;
-                    }
-                } else {
-                    for (uint16_t i = 0u; i < rect->w; ++i) {
-                        p[0] = c[0];
-                        p[1] = c[1];
-                        p += 2u;
-                    }
+                const uint32_t pair32 = static_cast<uint32_t>(px16) | (static_cast<uint32_t>(px16) << 16);
+                size_t i              = 0u;
+                for (; i + 1u < static_cast<size_t>(rect->w); i += 2u) {
+                    std::memcpy(p + i * 2u, &pair32, 4u);
+                }
+                if (i < static_cast<size_t>(rect->w)) {
+                    std::memcpy(p + i * 2u, &px16, 2u);
                 }
             } else if (bpp == 24u) {
                 uint8_t* p = dst_row + static_cast<size_t>(rect->x) * 3u;
@@ -376,16 +398,9 @@ private:
                 uint8_t* p    = dst_row + static_cast<size_t>(rect->x) * 4u;
                 uint32_t px32 = 0u;
                 std::memcpy(&px32, c, 4u);
-                if ((reinterpret_cast<uintptr_t>(p) & 3u) == 0u) {
-                    auto* p32 = reinterpret_cast<uint32_t*>(p);
-                    for (uint16_t i = 0u; i < rect->w; ++i) {
-                        p32[i] = px32;
-                    }
-                } else {
-                    for (uint16_t i = 0u; i < rect->w; ++i) {
-                        std::memcpy(p, &px32, 4u);
-                        p += 4u;
-                    }
+                for (uint16_t i = 0u; i < rect->w; ++i) {
+                    std::memcpy(p, &px32, 4u);
+                    p += 4u;
                 }
             } else {
                 const uint8_t order = self->_format->bit_order;
@@ -560,7 +575,6 @@ private:
     uint16_t _width                           = 0u;
     uint16_t _height                          = 0u;
     uint64_t _token                           = 0u;
-    uint64_t _next_token                      = 1u;
     bool _locked                              = false;
     bool _has_dirty                           = false;
     lhal_if_v2_image_rect_t _dirty_rect       = {0u, 0u, 0u, 0u};

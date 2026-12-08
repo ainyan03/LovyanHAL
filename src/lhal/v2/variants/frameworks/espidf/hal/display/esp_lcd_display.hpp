@@ -15,6 +15,7 @@
 #include <esp_err.h>
 #include <esp_lcd_panel_ops.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -79,6 +80,11 @@ public:
         if (!(bpp == 8u || bpp == 16u || bpp == 24u || bpp == 32u)) {
             return LHAL_IF_V2_UNSUPPORTED;
         }
+        if (!isFormatConsistent(cfg.native_format)) {
+            return LHAL_IF_V2_INVALID_ARGUMENT;
+        }
+
+        end();
 
         _cfg           = cfg;
         _cfg.align_x   = (cfg.align_x == 0u) ? 1u : cfg.align_x;
@@ -96,14 +102,16 @@ public:
             _has_direct_fb = true;
         }
 
-        _token      = (_next_token == 0u) ? 1u : _next_token;
-        _next_token = (_token + 1u == 0u) ? 1u : (_token + 1u);
+        _token = nextToken();
         return LHAL_IF_V2_OK;
     }
 
     void end() noexcept
     {
-        _token         = 0u;
+        _token = 0u;
+        if (_async_pending) {
+            (void)waitSyncIfNeeded(UINT32_MAX);
+        }
         _async_pending = false;
         if (_has_direct_fb) {
             _fb.end();
@@ -144,6 +152,40 @@ private:
     static uint32_t absStride(int32_t s) noexcept
     {
         return (s < 0) ? static_cast<uint32_t>(-static_cast<int64_t>(s)) : static_cast<uint32_t>(s);
+    }
+
+    static bool isFormatConsistent(lhal_if_v2_pixel_format_t format) noexcept
+    {
+        if (format == nullptr) {
+            return false;
+        }
+        const uint8_t bpp = format->bits_per_pixel;
+        if (bpp >= 8u) {
+            return format->pixels_per_unit == 1u && format->bytes_per_unit == format->bytes_per_pixel &&
+                   static_cast<uint32_t>(format->bytes_per_pixel) * 8u == static_cast<uint32_t>(bpp);
+        }
+        if (bpp == 0u || (8u % bpp) != 0u) {
+            return false;
+        }
+        return format->bytes_per_unit == 1u && format->pixels_per_unit == static_cast<uint8_t>(8u / bpp);
+    }
+
+    static uint64_t nextToken() noexcept
+    {
+        static std::atomic<uint32_t> counter{1u};
+        uint32_t v = counter.fetch_add(1u, std::memory_order_relaxed);
+        if (v == 0u) {
+            v = counter.fetch_add(1u, std::memory_order_relaxed);
+        }
+        return static_cast<uint64_t>(v);
+    }
+
+    lhal_if_v2_status_t drainAsyncIfPending() noexcept
+    {
+        if (!_async_pending) {
+            return LHAL_IF_V2_OK;
+        }
+        return waitSyncIfNeeded(UINT32_MAX);
     }
 
     bool checkToken(uint64_t token) const noexcept
@@ -248,6 +290,12 @@ private:
         if (absStride(src->stride_bytes) < min_src_stride) {
             return LHAL_IF_V2_INVALID_ARGUMENT;
         }
+        {
+            const lhal_if_v2_status_t dst = self->drainAsyncIfPending();
+            if (dst != LHAL_IF_V2_OK) {
+                return dst;
+            }
+        }
 
         const uint32_t packed_row = lhal_if_v2_pixel_row_bytes(self->_cfg.native_format, src->width);
         const bool tightly_packed =
@@ -300,8 +348,16 @@ private:
         const auto* src_base   = static_cast<const uint8_t*>(src->data);
         lhal_if_v2_status_t rv = LHAL_IF_V2_OK;
         if (stage_bytes >= packed_row) {
-            const uint16_t max_rows = static_cast<uint16_t>(stage_bytes / packed_row);
-            uint16_t y_off          = 0u;
+            const size_t raw_rows      = stage_bytes / packed_row;
+            const uint16_t capped_rows = (raw_rows > 65535u) ? 65535u : static_cast<uint16_t>(raw_rows);
+            uint16_t max_rows          = static_cast<uint16_t>((capped_rows / self->_cfg.align_y) * self->_cfg.align_y);
+            if (max_rows == 0u) {
+                if (borrowed_temp) {
+                    self->_cfg.allocator->deallocate(stage);
+                }
+                return LHAL_IF_V2_OUT_OF_RESOURCE;
+            }
+            uint16_t y_off = 0u;
             while (y_off < src->height) {
                 const uint16_t remain = static_cast<uint16_t>(src->height - y_off);
                 const uint16_t chunk  = (remain < max_rows) ? remain : max_rows;
@@ -325,18 +381,32 @@ private:
                 y_off = static_cast<uint16_t>(y_off + chunk);
             }
         } else {
-            const uint16_t max_cols = static_cast<uint16_t>(stage_bytes / bpx);
-            for (uint16_t y_off = 0u; y_off < src->height && rv == LHAL_IF_V2_OK; ++y_off) {
-                const uint8_t* srow_base =
-                    src_base + static_cast<intptr_t>(src->y + y_off) * static_cast<intptr_t>(src->stride_bytes);
+            const size_t tile_row_unit = bpx * self->_cfg.align_y;
+            const size_t raw_cols      = (tile_row_unit != 0u) ? (stage_bytes / tile_row_unit) : 0u;
+            const uint16_t capped_cols = (raw_cols > 65535u) ? 65535u : static_cast<uint16_t>(raw_cols);
+            const uint16_t max_cols    = static_cast<uint16_t>((capped_cols / self->_cfg.align_x) * self->_cfg.align_x);
+            if (max_cols == 0u) {
+                if (borrowed_temp) {
+                    self->_cfg.allocator->deallocate(stage);
+                }
+                return LHAL_IF_V2_OUT_OF_RESOURCE;
+            }
+            for (uint16_t y_off = 0u; y_off < src->height && rv == LHAL_IF_V2_OK;
+                 y_off          = static_cast<uint16_t>(y_off + self->_cfg.align_y)) {
                 uint16_t x_off = 0u;
                 while (x_off < src->width) {
                     const uint16_t remain = static_cast<uint16_t>(src->width - x_off);
                     const uint16_t cw     = (remain < max_cols) ? remain : max_cols;
-                    std::memcpy(stage, srow_base + static_cast<size_t>(src->x + x_off) * bpx,
-                                static_cast<size_t>(cw) * bpx);
-                    const esp_err_t err = esp_lcd_panel_draw_bitmap(self->_cfg.panel, dst_x + x_off, dst_y + y_off,
-                                                                    dst_x + x_off + cw, dst_y + y_off + 1u, stage);
+                    for (uint16_t r = 0u; r < self->_cfg.align_y; ++r) {
+                        const uint8_t* srow =
+                            src_base +
+                            static_cast<intptr_t>(src->y + y_off + r) * static_cast<intptr_t>(src->stride_bytes) +
+                            static_cast<size_t>(src->x + x_off) * bpx;
+                        std::memcpy(stage + static_cast<size_t>(r) * cw * bpx, srow, static_cast<size_t>(cw) * bpx);
+                    }
+                    const esp_err_t err =
+                        esp_lcd_panel_draw_bitmap(self->_cfg.panel, dst_x + x_off, dst_y + y_off, dst_x + x_off + cw,
+                                                  static_cast<uint16_t>(dst_y + y_off + self->_cfg.align_y), stage);
                     if (err != ESP_OK) {
                         rv = mapEspErr(err);
                         break;
@@ -363,6 +433,9 @@ private:
         if (self == nullptr || !self->checkToken(token)) {
             return LHAL_IF_V2_CLOSED;
         }
+        if (dst == nullptr) {
+            return LHAL_IF_V2_INVALID_ARGUMENT;
+        }
         if (!self->_has_direct_fb) {
             return LHAL_IF_V2_UNSUPPORTED;
         }
@@ -384,6 +457,12 @@ private:
         }
         if (!self->checkRect(rect->x, rect->y, rect->w, rect->h)) {
             return LHAL_IF_V2_INVALID_ARGUMENT;
+        }
+        {
+            const lhal_if_v2_status_t dst = self->drainAsyncIfPending();
+            if (dst != LHAL_IF_V2_OK) {
+                return dst;
+            }
         }
         if (self->_has_direct_fb) {
             return self->_fb.handle().fillRect(*rect, raw_color, 0u);
@@ -427,44 +506,22 @@ private:
         } else if (bpx == 2u) {
             uint16_t px16 = 0u;
             std::memcpy(&px16, c, 2u);
-            if ((reinterpret_cast<uintptr_t>(stage) & 1u) == 0u) {
-                auto* p16 = reinterpret_cast<uint16_t*>(stage);
-                size_t n  = fill_px;
-                if (n > 0u && (reinterpret_cast<uintptr_t>(p16) & 2u) != 0u) {
-                    *p16++ = px16;
-                    --n;
-                }
-                const uint32_t pair32 = static_cast<uint32_t>(px16) | (static_cast<uint32_t>(px16) << 16);
-                auto* p32             = reinterpret_cast<uint32_t*>(p16);
-                const size_t pairs    = n >> 1;
-                for (size_t i = 0u; i < pairs; ++i) {
-                    p32[i] = pair32;
-                }
-                if ((n & 1u) != 0u) {
-                    p16[pairs << 1] = px16;
-                }
-            } else {
-                uint8_t* p = stage;
-                for (size_t i = 0u; i < fill_px; ++i) {
-                    p[0] = c[0];
-                    p[1] = c[1];
-                    p += 2u;
-                }
+            const uint32_t pair32 = static_cast<uint32_t>(px16) | (static_cast<uint32_t>(px16) << 16);
+            uint8_t* p            = stage;
+            size_t i              = 0u;
+            for (; i + 1u < fill_px; i += 2u) {
+                std::memcpy(p + i * 2u, &pair32, 4u);
+            }
+            if (i < fill_px) {
+                std::memcpy(p + i * 2u, &px16, 2u);
             }
         } else if (bpx == 4u) {
             uint32_t px32 = 0u;
             std::memcpy(&px32, c, 4u);
-            if ((reinterpret_cast<uintptr_t>(stage) & 3u) == 0u) {
-                auto* p32 = reinterpret_cast<uint32_t*>(stage);
-                for (size_t i = 0u; i < fill_px; ++i) {
-                    p32[i] = px32;
-                }
-            } else {
-                uint8_t* p = stage;
-                for (size_t i = 0u; i < fill_px; ++i) {
-                    std::memcpy(p, &px32, 4u);
-                    p += 4u;
-                }
+            uint8_t* p = stage;
+            for (size_t i = 0u; i < fill_px; ++i) {
+                std::memcpy(p, &px32, 4u);
+                p += 4u;
             }
         } else {
             uint8_t* p = stage;
@@ -478,8 +535,16 @@ private:
 
         lhal_if_v2_status_t rv = LHAL_IF_V2_OK;
         if (stage_bytes >= packed_row) {
-            const uint16_t max_rows = static_cast<uint16_t>(stage_bytes / packed_row);
-            uint16_t y_off          = 0u;
+            const size_t raw_rows      = stage_bytes / packed_row;
+            const uint16_t capped_rows = (raw_rows > 65535u) ? 65535u : static_cast<uint16_t>(raw_rows);
+            uint16_t max_rows          = static_cast<uint16_t>((capped_rows / self->_cfg.align_y) * self->_cfg.align_y);
+            if (max_rows == 0u) {
+                if (borrowed_temp) {
+                    self->_cfg.allocator->deallocate(stage);
+                }
+                return LHAL_IF_V2_OUT_OF_RESOURCE;
+            }
+            uint16_t y_off = 0u;
             while (y_off < rect->h) {
                 const uint16_t remain = static_cast<uint16_t>(rect->h - y_off);
                 const uint16_t chunk  = (remain < max_rows) ? remain : max_rows;
@@ -496,14 +561,25 @@ private:
                 y_off = static_cast<uint16_t>(y_off + chunk);
             }
         } else {
-            const uint16_t max_cols = static_cast<uint16_t>(max_px);
-            for (uint16_t y_off = 0u; y_off < rect->h && rv == LHAL_IF_V2_OK; ++y_off) {
+            const size_t tile_row_unit = bpx * self->_cfg.align_y;
+            const size_t raw_cols      = (tile_row_unit != 0u) ? (stage_bytes / tile_row_unit) : 0u;
+            const uint16_t capped_cols = (raw_cols > 65535u) ? 65535u : static_cast<uint16_t>(raw_cols);
+            const uint16_t max_cols    = static_cast<uint16_t>((capped_cols / self->_cfg.align_x) * self->_cfg.align_x);
+            if (max_cols == 0u) {
+                if (borrowed_temp) {
+                    self->_cfg.allocator->deallocate(stage);
+                }
+                return LHAL_IF_V2_OUT_OF_RESOURCE;
+            }
+            for (uint16_t y_off = 0u; y_off < rect->h && rv == LHAL_IF_V2_OK;
+                 y_off          = static_cast<uint16_t>(y_off + self->_cfg.align_y)) {
                 uint16_t x_off = 0u;
                 while (x_off < rect->w) {
                     const uint16_t remain = static_cast<uint16_t>(rect->w - x_off);
                     const uint16_t cw     = (remain < max_cols) ? remain : max_cols;
-                    const esp_err_t err = esp_lcd_panel_draw_bitmap(self->_cfg.panel, rect->x + x_off, rect->y + y_off,
-                                                                    rect->x + x_off + cw, rect->y + y_off + 1u, stage);
+                    const esp_err_t err   = esp_lcd_panel_draw_bitmap(
+                        self->_cfg.panel, rect->x + x_off, rect->y + y_off, rect->x + x_off + cw,
+                        static_cast<uint16_t>(rect->y + y_off + self->_cfg.align_y), stage);
                     if (err != ESP_OK) {
                         rv = mapEspErr(err);
                         break;
@@ -536,6 +612,9 @@ private:
         if (self->_async_pending) {
             const lhal_if_v2_status_t st = self->waitSyncIfNeeded(timeout_us);
             if (st != LHAL_IF_V2_OK) {
+                if (timeout_us == 0u && st == LHAL_IF_V2_TIMEOUT_ERROR) {
+                    return LHAL_IF_V2_BUSY;
+                }
                 return st;
             }
         }
@@ -611,6 +690,12 @@ private:
                                   LHAL_IF_V2_DISPLAY_TRANSFORM_MIRROR_Y;
         if ((transform_flags & ~kAll) != 0u) {
             return LHAL_IF_V2_INVALID_ARGUMENT;
+        }
+        if (self->_async_pending || (self->_has_direct_fb && self->_fb.isLocked())) {
+            return LHAL_IF_V2_BUSY;
+        }
+        if (self->_has_direct_fb && (transform_flags & LHAL_IF_V2_DISPLAY_TRANSFORM_SWAP_XY) != 0u) {
+            return LHAL_IF_V2_UNSUPPORTED;
         }
         const bool swap_xy  = (transform_flags & LHAL_IF_V2_DISPLAY_TRANSFORM_SWAP_XY) != 0u;
         const bool mirror_x = (transform_flags & LHAL_IF_V2_DISPLAY_TRANSFORM_MIRROR_X) != 0u;
@@ -697,11 +782,10 @@ private:
 
     EspLcdDisplayConfig _cfg{};
     lhal::v2::display::FramebufferDisplay _fb{};
-    uint64_t _token      = 0u;
-    uint64_t _next_token = 1u;
-    uint32_t _transform  = LHAL_IF_V2_DISPLAY_TRANSFORM_NONE;
-    bool _async_pending  = false;
-    bool _has_direct_fb  = false;
+    uint64_t _token     = 0u;
+    uint32_t _transform = LHAL_IF_V2_DISPLAY_TRANSFORM_NONE;
+    bool _async_pending = false;
+    bool _has_direct_fb = false;
 };
 
 }  // namespace lhal::v2::variants::frameworks::espidf::display

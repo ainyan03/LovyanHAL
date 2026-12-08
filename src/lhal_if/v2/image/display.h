@@ -53,6 +53,11 @@ typedef struct lhal_if_v2_display_info_s {
 
 typedef struct lhal_if_v2_display_ops_s {
     /*
+     * Member requirements: get_info, write_rect and flush are REQUIRED
+     * (a valid handle's ops must provide them). read_rect, fill_rect and
+     * query_ext may be NULL; a NULL read_rect/fill_rect behaves as
+     * LHAL_IF_V2_UNSUPPORTED and a NULL query_ext yields NULL for every ID.
+     *
      * Query current logical geometry, native format, and capability flags.
      * Returns LHAL_IF_V2_INVALID_ARGUMENT if out_info is NULL.
      */
@@ -80,6 +85,8 @@ typedef struct lhal_if_v2_display_ops_s {
     /*
      * Read pixels from (src_x, src_y, dst->width, dst->height) into `dst` view.
      * Returns LHAL_IF_V2_UNSUPPORTED if readback or format is unsupported.
+     * dst == NULL returns LHAL_IF_V2_INVALID_ARGUMENT; a zero width or
+     * height in dst returns LHAL_IF_V2_OK (no-op).
      */
     lhal_if_v2_status_t (*read_rect)(void* ctx, uint64_t token, uint16_t src_x, uint16_t src_y,
                                      const lhal_if_v2_image_view_t* dst);
@@ -92,6 +99,8 @@ typedef struct lhal_if_v2_display_ops_s {
      * - Byte-multiple formats: `byte[i] = (raw_color >> (8*i)) & 0xFF` matches
      *   native in-memory pixel byte order (e.g. RGB565_BE: byte0 = MSB in bits 7..0).
      * - `flags` is reserved (must be 0; unknown bits return INVALID_ARGUMENT).
+     * - rect == NULL returns LHAL_IF_V2_INVALID_ARGUMENT; rect->w == 0 or
+     *   rect->h == 0 returns LHAL_IF_V2_OK (no-op).
      */
     lhal_if_v2_status_t (*fill_rect)(void* ctx, uint64_t token, const lhal_if_v2_image_rect_t* rect, uint32_t raw_color,
                                      uint32_t flags);
@@ -158,7 +167,9 @@ enum {
 };
 
 typedef struct lhal_if_v2_display_ext_transform_s {
-    /* Unsupported combinations MUST return LHAL_IF_V2_UNSUPPORTED without partial change. */
+    /* Unsupported combinations MUST return LHAL_IF_V2_UNSUPPORTED without partial change.
+     * While direct-FB access is locked or an async write is still pending,
+     * set_transform MUST return LHAL_IF_V2_BUSY and change nothing. */
     lhal_if_v2_status_t (*set_transform)(void* ctx, uint64_t token, uint32_t transform_flags);
     lhal_if_v2_status_t (*get_transform)(void* ctx, uint64_t token, uint32_t* out_transform_flags);
 } lhal_if_v2_display_ext_transform_t;

@@ -19,6 +19,7 @@ struct esp_lcd_panel_t {
     bool disp_on     = true;
     bool sleep_mode  = false;
     bool fail_mirror = false;
+    std::vector<std::array<int, 4>> draw_rects;
 };
 
 extern "C" {
@@ -30,6 +31,7 @@ esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t panel, int x_start, i
         return ESP_ERR_INVALID_ARG;
     }
     ++panel->draw_calls;
+    panel->draw_rects.push_back({x_start, y_start, x_end, y_end});
     const int w          = x_end - x_start;
     const int h          = y_end - y_start;
     const auto* src      = static_cast<const uint8_t*>(color_data);
@@ -262,6 +264,263 @@ TEST(EspLcdDisplayTest, AllocatorTempStagingAndHorizontalTileFallback)
         ASSERT_EQ(h.writeRect(0u, 0u, root.subView(2u, 0u, 320u, 2u)), LHAL_IF_V2_OK);
         EXPECT_EQ(fake_panel.vram[0], 0x5Au);
         EXPECT_EQ(fake_panel.vram[320u * 2u * 2u - 1u], 0x5Au);
+    }
+}
+
+TEST(EspLcdDisplayTest, AsyncPendingDrainedBeforeSyncOpsAndOnEnd)
+{
+    esp_lcd_panel_t fake_panel;
+    fake_panel.width  = 8u;
+    fake_panel.height = 4u;
+    fake_panel.vram.assign(8u * 4u * 2u, 0u);
+    struct WaitCtx {
+        int waits = 0;
+    } wctx;
+    std::array<uint8_t, 64> stage{};
+    EspLcdDisplayConfig cfg;
+    cfg.panel             = &fake_panel;
+    cfg.width             = 8u;
+    cfg.height            = 4u;
+    cfg.native_format     = lhal_if_v2_pixel_format_rgb565_be();
+    cfg.staging_buf       = stage.data();
+    cfg.staging_buf_bytes = stage.size();
+    cfg.wait_done_cb      = [](void* c, uint32_t) -> lhal_if_v2_status_t {
+        ++static_cast<WaitCtx*>(c)->waits;
+        return LHAL_IF_V2_OK;
+    };
+    cfg.user_ctx = &wctx;
+    EspLcdDisplay disp;
+    ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+    DisplayHandle h                     = disp.handle();
+    std::array<uint8_t, 2 * 2 * 2> tile = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+    ImageConstView tile_view(tile.data(), lhal_if_v2_pixel_format_rgb565_be(), 2u, 2u);
+    ASSERT_EQ(h.writeRect(0u, 0u, tile_view, LHAL_IF_V2_DISPLAY_FLAG_ASYNC), LHAL_IF_V2_OK);
+    const int waits_after_async = wctx.waits;
+    const int draws_after_async = fake_panel.draw_calls;
+    // Sync fill must drain the pending async transfer first, then draw.
+    ASSERT_EQ(h.fillRect({4u, 0u, 2u, 2u}, 0x00F8u), LHAL_IF_V2_OK);
+    EXPECT_GT(wctx.waits, waits_after_async);
+    EXPECT_GT(fake_panel.draw_calls, draws_after_async);
+    // Sync packed write likewise drains first.
+    ASSERT_EQ(h.writeRect(0u, 2u, tile_view, LHAL_IF_V2_DISPLAY_FLAG_ASYNC), LHAL_IF_V2_OK);
+    const int waits2 = wctx.waits;
+    ASSERT_EQ(h.writeRect(2u, 2u, tile_view), LHAL_IF_V2_OK);
+    EXPECT_GT(wctx.waits, waits2);
+    // end() drains a still-pending async transfer.
+    ASSERT_EQ(h.writeRect(4u, 2u, tile_view, LHAL_IF_V2_DISPLAY_FLAG_ASYNC), LHAL_IF_V2_OK);
+    const int waits3 = wctx.waits;
+    disp.end();
+    EXPECT_GT(wctx.waits, waits3);
+    EXPECT_EQ(h.flush(), LHAL_IF_V2_CLOSED);
+}
+
+TEST(EspLcdDisplayTest, ReadRectNullFlushZeroBusyAndAlignAndRebegin)
+{
+    // readRect(nullptr) and flush(0) BUSY
+    {
+        esp_lcd_panel_t fake_panel;
+        fake_panel.width  = 8u;
+        fake_panel.height = 4u;
+        fake_panel.vram.assign(8u * 4u * 2u, 0u);
+        EspLcdDisplayConfig cfg;
+        cfg.panel         = &fake_panel;
+        cfg.width         = 8u;
+        cfg.height        = 4u;
+        cfg.native_format = lhal_if_v2_pixel_format_rgb565_be();
+        cfg.wait_done_cb  = [](void*, uint32_t) -> lhal_if_v2_status_t { return LHAL_IF_V2_TIMEOUT_ERROR; };
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle h = disp.handle();
+        EXPECT_EQ(h.raw.ops->read_rect(h.raw.ctx, h.raw.token, 0u, 0u, nullptr), LHAL_IF_V2_INVALID_ARGUMENT);
+        std::array<uint8_t, 2 * 2 * 2> tile{};
+        ImageConstView tile_view(tile.data(), lhal_if_v2_pixel_format_rgb565_be(), 2u, 2u);
+        ASSERT_EQ(h.writeRect(0u, 0u, tile_view, LHAL_IF_V2_DISPLAY_FLAG_ASYNC), LHAL_IF_V2_OK);
+        EXPECT_EQ(h.flush(nullptr, 0u), LHAL_IF_V2_BUSY);
+    }
+    // align_x/align_y staging split: 4px wide (8B row), 24B staging -> 3 rows raw, aligned to 2
+    {
+        esp_lcd_panel_t fake_panel;
+        fake_panel.width  = 4u;
+        fake_panel.height = 6u;
+        fake_panel.vram.assign(4u * 6u * 2u, 0u);
+        std::array<uint8_t, 24> stage{};
+        EspLcdDisplayConfig cfg;
+        cfg.panel             = &fake_panel;
+        cfg.width             = 4u;
+        cfg.height            = 6u;
+        cfg.native_format     = lhal_if_v2_pixel_format_rgb565_be();
+        cfg.align_x           = 2u;
+        cfg.align_y           = 2u;
+        cfg.staging_buf       = stage.data();
+        cfg.staging_buf_bytes = stage.size();
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle h = disp.handle();
+        ASSERT_EQ(h.fillRect({0u, 0u, 4u, 6u}, 0x00F8u), LHAL_IF_V2_OK);
+        EXPECT_EQ(fake_panel.draw_calls, 3);  // chunks of 2 rows, not 3+3
+    }
+    // Re-begin failing in _fb.begin invalidates the old token
+    {
+        esp_lcd_panel_t fake_panel;
+        std::array<uint8_t, 4 * 4 * 2> rgb_fb{};
+        EspLcdDisplayConfig cfg;
+        cfg.panel         = &fake_panel;
+        cfg.width         = 4u;
+        cfg.height        = 4u;
+        cfg.native_format = lhal_if_v2_pixel_format_rgb565_le();
+        cfg.direct_fb     = rgb_fb.data();
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle old    = disp.handle();
+        cfg.direct_fb_stride = 1;  // too small -> _fb.begin fails
+        EXPECT_NE(disp.begin(cfg), LHAL_IF_V2_OK);
+        EXPECT_EQ(old.flush(), LHAL_IF_V2_CLOSED);
+        EXPECT_FALSE(disp.handle().valid());
+    }
+}
+
+TEST(EspLcdDisplayTest, HorizontalTileAlignYAndOutOfResource)
+{
+    // fillRect via horizontal tiles: 8x4 panel, staging 12B < packed_row 16B, align 2x2 -> tiles 2 wide x 2 high
+    {
+        esp_lcd_panel_t fake_panel;
+        fake_panel.width  = 8u;
+        fake_panel.height = 4u;
+        fake_panel.vram.assign(8u * 4u * 2u, 0u);
+        std::array<uint8_t, 12> stage{};
+        EspLcdDisplayConfig cfg;
+        cfg.panel             = &fake_panel;
+        cfg.width             = 8u;
+        cfg.height            = 4u;
+        cfg.native_format     = lhal_if_v2_pixel_format_rgb565_be();
+        cfg.align_x           = 2u;
+        cfg.align_y           = 2u;
+        cfg.staging_buf       = stage.data();
+        cfg.staging_buf_bytes = stage.size();
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle h = disp.handle();
+        ASSERT_EQ(h.fillRect({0u, 0u, 8u, 4u}, 0x00F8u), LHAL_IF_V2_OK);
+        ASSERT_EQ(fake_panel.draw_rects.size(), 8u);  // (8/2) x (4/2)
+        for (const auto& r : fake_panel.draw_rects) {
+            EXPECT_EQ((r[2] - r[0]) % 2, 0);
+            EXPECT_EQ((r[3] - r[1]) % 2, 0);
+            EXPECT_EQ(r[2] - r[0], 2);
+            EXPECT_EQ(r[3] - r[1], 2);
+            EXPECT_EQ(r[0] % 2, 0);
+            EXPECT_EQ(r[1] % 2, 0);
+        }
+        EXPECT_EQ(fake_panel.vram[0], 0xF8u);
+        EXPECT_EQ(fake_panel.vram[(3u * 8u + 7u) * 2u], 0xF8u);
+    }
+    // strided writeRect via horizontal tiles
+    {
+        esp_lcd_panel_t fake_panel;
+        fake_panel.width  = 8u;
+        fake_panel.height = 4u;
+        fake_panel.vram.assign(8u * 4u * 2u, 0u);
+        std::array<uint8_t, 12> stage{};
+        EspLcdDisplayConfig cfg;
+        cfg.panel             = &fake_panel;
+        cfg.width             = 8u;
+        cfg.height            = 4u;
+        cfg.native_format     = lhal_if_v2_pixel_format_rgb565_be();
+        cfg.align_x           = 2u;
+        cfg.align_y           = 2u;
+        cfg.staging_buf       = stage.data();
+        cfg.staging_buf_bytes = stage.size();
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle h = disp.handle();
+        std::vector<uint8_t> src_mem(10u * 4u * 2u, 0x5Au);
+        ImageConstView root(src_mem.data(), lhal_if_v2_pixel_format_rgb565_be(), 10u, 4u);
+        ASSERT_EQ(h.writeRect(0u, 0u, root.subView(1u, 0u, 8u, 4u)), LHAL_IF_V2_OK);
+        ASSERT_EQ(fake_panel.draw_rects.size(), 8u);
+        for (const auto& r : fake_panel.draw_rects) {
+            EXPECT_EQ(r[2] - r[0], 2);
+            EXPECT_EQ(r[3] - r[1], 2);
+        }
+        EXPECT_EQ(fake_panel.vram[0], 0x5Au);
+        EXPECT_EQ(fake_panel.vram[(3u * 8u + 7u) * 2u + 1u], 0x5Au);
+    }
+    // staging smaller than one tile (align_y rows x align_x cols) -> OUT_OF_RESOURCE
+    {
+        esp_lcd_panel_t fake_panel;
+        fake_panel.width  = 8u;
+        fake_panel.height = 4u;
+        fake_panel.vram.assign(8u * 4u * 2u, 0u);
+        std::array<uint8_t, 2> stage{};
+        EspLcdDisplayConfig cfg;
+        cfg.panel             = &fake_panel;
+        cfg.width             = 8u;
+        cfg.height            = 4u;
+        cfg.native_format     = lhal_if_v2_pixel_format_rgb565_be();
+        cfg.align_x           = 2u;
+        cfg.align_y           = 2u;
+        cfg.staging_buf       = stage.data();
+        cfg.staging_buf_bytes = stage.size();
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle h = disp.handle();
+        EXPECT_EQ(h.fillRect({0u, 0u, 8u, 4u}, 0x00F8u), LHAL_IF_V2_OUT_OF_RESOURCE);
+        std::vector<uint8_t> src_mem(10u * 4u * 2u, 0x5Au);
+        ImageConstView root(src_mem.data(), lhal_if_v2_pixel_format_rgb565_be(), 10u, 4u);
+        EXPECT_EQ(h.writeRect(0u, 0u, root.subView(1u, 0u, 8u, 4u)), LHAL_IF_V2_OUT_OF_RESOURCE);
+        EXPECT_EQ(fake_panel.draw_calls, 0);
+    }
+}
+
+TEST(EspLcdDisplayTest, SetTransformBusyDuringAsyncAndDirectFbLock)
+{
+    // ASYNC pending -> BUSY
+    {
+        esp_lcd_panel_t fake_panel;
+        fake_panel.width  = 8u;
+        fake_panel.height = 4u;
+        fake_panel.vram.assign(8u * 4u * 2u, 0u);
+        EspLcdDisplayConfig cfg;
+        cfg.panel         = &fake_panel;
+        cfg.width         = 8u;
+        cfg.height        = 4u;
+        cfg.native_format = lhal_if_v2_pixel_format_rgb565_be();
+        cfg.wait_done_cb  = [](void*, uint32_t) -> lhal_if_v2_status_t { return LHAL_IF_V2_OK; };
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle h = disp.handle();
+        std::array<uint8_t, 2 * 2 * 2> tile{};
+        ImageConstView tile_view(tile.data(), lhal_if_v2_pixel_format_rgb565_be(), 2u, 2u);
+        ASSERT_EQ(h.writeRect(0u, 0u, tile_view, LHAL_IF_V2_DISPLAY_FLAG_ASYNC), LHAL_IF_V2_OK);
+        const auto* tx = h.extTransform();
+        ASSERT_NE(tx, nullptr);
+        EXPECT_EQ(tx->set_transform(h.raw.ctx, h.raw.token, LHAL_IF_V2_DISPLAY_TRANSFORM_MIRROR_X), LHAL_IF_V2_BUSY);
+        EXPECT_FALSE(fake_panel.mirror_x);
+        ASSERT_EQ(h.flush(), LHAL_IF_V2_OK);
+        EXPECT_EQ(tx->set_transform(h.raw.ctx, h.raw.token, LHAL_IF_V2_DISPLAY_TRANSFORM_MIRROR_X), LHAL_IF_V2_OK);
+        EXPECT_TRUE(fake_panel.mirror_x);
+    }
+    // direct_fb locked -> BUSY
+    {
+        esp_lcd_panel_t fake_panel;
+        std::array<uint8_t, 4 * 4 * 2> rgb_fb{};
+        EspLcdDisplayConfig cfg;
+        cfg.panel         = &fake_panel;
+        cfg.width         = 4u;
+        cfg.height        = 4u;
+        cfg.native_format = lhal_if_v2_pixel_format_rgb565_le();
+        cfg.direct_fb     = rgb_fb.data();
+        EspLcdDisplay disp;
+        ASSERT_EQ(disp.begin(cfg), LHAL_IF_V2_OK);
+        DisplayHandle h = disp.handle();
+        const auto* dfb = h.extDirectFb();
+        ASSERT_NE(dfb, nullptr);
+        lhal_if_v2_image_view_t view{};
+        ASSERT_EQ(dfb->lock_fb(h.raw.ctx, h.raw.token, &view, 0u), LHAL_IF_V2_OK);
+        const auto* tx = h.extTransform();
+        ASSERT_NE(tx, nullptr);
+        EXPECT_EQ(tx->set_transform(h.raw.ctx, h.raw.token, LHAL_IF_V2_DISPLAY_TRANSFORM_MIRROR_X), LHAL_IF_V2_BUSY);
+        EXPECT_FALSE(fake_panel.mirror_x);
+        ASSERT_EQ(dfb->unlock_fb(h.raw.ctx, h.raw.token, nullptr), LHAL_IF_V2_OK);
+        EXPECT_EQ(tx->set_transform(h.raw.ctx, h.raw.token, LHAL_IF_V2_DISPLAY_TRANSFORM_MIRROR_X), LHAL_IF_V2_OK);
     }
 }
 

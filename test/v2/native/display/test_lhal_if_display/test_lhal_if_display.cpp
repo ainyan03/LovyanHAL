@@ -209,6 +209,54 @@ TEST(LhalIfDisplay, CustomPixelFormatAndQueryExt)
     EXPECT_EQ(lhal_if_v2_pixel_format_equals(&custom_fmt, lhal_if_v2_pixel_format_rgb565_le()), 0);
 }
 
+TEST(LhalIfDisplay, PaletteClearedOnEndIsLockedAndTokenUniqueness)
+{
+    std::array<uint8_t, 4 * 4> fb_mem{};
+    std::array<uint32_t, 16> pal_storage{};
+    FramebufferDisplay fb;
+    ASSERT_EQ(fb.begin(fb_mem.data(), 4u, 4u, lhal_if_v2_pixel_format_index8()), LHAL_IF_V2_OK);
+    ASSERT_EQ(fb.attachPalette(pal_storage.data(), lhal_if_v2_pixel_format_rgba8888(), 16u), LHAL_IF_V2_OK);
+    DisplayHandle h = fb.handle();
+    ASSERT_NE(h.extPalette(), nullptr);
+    EXPECT_FALSE(fb.isLocked());
+    const auto* direct = h.extDirectFb();
+    ASSERT_NE(direct, nullptr);
+    lhal_if_v2_image_view_t view{};
+    ASSERT_EQ(direct->lock_fb(h.raw.ctx, h.raw.token, &view, 0u), LHAL_IF_V2_OK);
+    EXPECT_TRUE(fb.isLocked());
+    ASSERT_EQ(direct->unlock_fb(h.raw.ctx, h.raw.token, nullptr), LHAL_IF_V2_OK);
+    EXPECT_FALSE(fb.isLocked());
+    const uint64_t old_token = h.raw.token;
+    fb.end();
+    ASSERT_EQ(fb.begin(fb_mem.data(), 4u, 4u, lhal_if_v2_pixel_format_index8()), LHAL_IF_V2_OK);
+    DisplayHandle h2 = fb.handle();
+    EXPECT_EQ(h2.extPalette(), nullptr);  // palette cleared by end()
+    lhal_if_v2_display_info_t info{};
+    ASSERT_EQ(h2.getInfo(info), LHAL_IF_V2_OK);
+    EXPECT_EQ(info.caps & LHAL_IF_V2_DISPLAY_CAP_PALETTE, 0u);
+    EXPECT_NE(h2.raw.token, old_token);
+    // A second live instance gets a different token; the first token does not pass on it.
+    FramebufferDisplay other;
+    std::array<uint8_t, 4 * 4> other_mem{};
+    ASSERT_EQ(other.begin(other_mem.data(), 4u, 4u, lhal_if_v2_pixel_format_index8()), LHAL_IF_V2_OK);
+    DisplayHandle oh = other.handle();
+    EXPECT_NE(oh.raw.token, h2.raw.token);
+    DisplayHandle stale{lhal_if_v2_display_handle_t{oh.raw.ctx, oh.raw.ops, h2.raw.token}};
+    EXPECT_EQ(stale.flush(), LHAL_IF_V2_CLOSED);
+}
+
+TEST(LhalIfDisplay, InvalidCustomFormatRejected)
+{
+    const lhal_if_v2_pixel_format_desc_t bad_fmt = {
+        LHAL_IF_V2_PIXEL_FMT_ID_CUSTOM, 0u, "BAD_16", 16u, 3u,      1u, 3u, 3u, LHAL_IF_V2_BIT_ORDER_MSB_FIRST,
+        LHAL_IF_V2_BYTE_ORDER_LITTLE,   0u, 0u,       0u,  nullptr,
+    };
+    std::array<uint8_t, 4 * 4 * 3> fb_mem{};
+    FramebufferDisplay fb;
+    EXPECT_EQ(fb.begin(fb_mem.data(), 4u, 4u, &bad_fmt), LHAL_IF_V2_INVALID_ARGUMENT);
+    EXPECT_FALSE(fb.handle().valid());
+}
+
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

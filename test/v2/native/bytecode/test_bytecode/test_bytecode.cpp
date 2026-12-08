@@ -1784,9 +1784,9 @@ TEST(BytecodeLocalExt, DelayUsAndVariableDelayMs)
 
     // Invalid 0-byte or 5-byte DelayUs payload is rejected.
     const uint8_t bad_empty[] = {0x01, static_cast<uint8_t>(bytecode::OpCode::DelayUs), 0x00};
-    EXPECT_EQ(runner.run({bad_empty, sizeof(bad_empty)}).error(), error_t::PROTOCOL_ERROR);
+    EXPECT_EQ(runner.run({bad_empty, sizeof(bad_empty)}).error(), error::error_t::PROTOCOL_ERROR);
     const uint8_t bad_wide[] = {0x06, static_cast<uint8_t>(bytecode::OpCode::DelayUs), 1, 2, 3, 4, 5, 0x00};
-    EXPECT_EQ(runner.run({bad_wide, sizeof(bad_wide)}).error(), error_t::PROTOCOL_ERROR);
+    EXPECT_EQ(runner.run({bad_wide, sizeof(bad_wide)}).error(), error::error_t::PROTOCOL_ERROR);
 }
 
 TEST(BytecodeLocalExt, I2cMaskedWriteRmw1BAnd2B)
@@ -1819,7 +1819,7 @@ TEST(BytecodeLocalExt, I2cMaskedWriteRmw1BAnd2B)
     // mask == 0 must fail with PROTOCOL_ERROR.
     const uint8_t bad_mask[] = {0x06, static_cast<uint8_t>(bytecode::OpCode::I2cMaskedWrite), 0, 1, 0x10, 0x00, 0xFF,
                                 0x00};
-    EXPECT_EQ(rig.runner.run({bad_mask, sizeof(bad_mask)}).error(), error_t::PROTOCOL_ERROR);
+    EXPECT_EQ(rig.runner.run({bad_mask, sizeof(bad_mask)}).error(), error::error_t::PROTOCOL_ERROR);
 }
 
 TEST(BytecodeLocalExt, I2cWaitReadyStepNonBlockingAndTransactionGuard)
@@ -1862,7 +1862,7 @@ TEST(BytecodeLocalExt, I2cWaitReadyStepNonBlockingAndTransactionGuard)
     EXPECT_EQ(rig.runner.step(exec_to, 0).state, bytecode::StepState::Pending);
     auto st = rig.runner.step(exec_to, 5000);
     ASSERT_EQ(st.state, bytecode::StepState::Error);
-    EXPECT_EQ(st.error, error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(st.error, error::error_t::TIMEOUT_ERROR);
 
     // Pending inside an open SPI protocol transaction is rejected with INVALID_STATE.
     uint8_t tx_buf[32]{};
@@ -1876,7 +1876,7 @@ TEST(BytecodeLocalExt, I2cWaitReadyStepNonBlockingAndTransactionGuard)
     rig.runner.start(exec_cs, {tx_buf, sink.written()});
     auto scs = rig.runner.step(exec_cs, 0);
     ASSERT_EQ(scs.state, bytecode::StepState::Error);
-    EXPECT_EQ(scs.error, error_t::INVALID_STATE);
+    EXPECT_EQ(scs.error, error::error_t::INVALID_STATE);
     // Clean up open transaction left by the aborted script.
     uint8_t end_buf[8]{};
     data::MemorySink end_sink{end_buf, sizeof(end_buf)};

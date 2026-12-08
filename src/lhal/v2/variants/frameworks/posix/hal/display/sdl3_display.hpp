@@ -15,6 +15,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -52,6 +53,9 @@ public:
         }
         lhal_if_v2_pixel_format_t fmt =
             (cfg.native_format != nullptr) ? cfg.native_format : lhal_if_v2_pixel_format_rgb565_be();
+        if (!isSupportedFormat(fmt)) {
+            return LHAL_IF_V2_UNSUPPORTED;
+        }
         const uint32_t row_bytes = lhal_if_v2_pixel_row_bytes(fmt, cfg.width);
         if (row_bytes == 0u) {
             return LHAL_IF_V2_INVALID_ARGUMENT;
@@ -82,13 +86,11 @@ public:
         }
         _rgba_mem.assign(static_cast<size_t>(cfg.width) * cfg.height * 4u, 0u);
 
-        if (!SDL_WasInit(SDL_INIT_VIDEO)) {
-            if (!SDL_Init(SDL_INIT_VIDEO)) {
-                _fb.end();
-                return LHAL_IF_V2_IO_ERROR;
-            }
-            _owns_sdl_video = true;
+        if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+            _fb.end();
+            return LHAL_IF_V2_IO_ERROR;
         }
+        _sdl_video_inited = true;
 
         const SDL_WindowFlags wflags = cfg.hidden ? SDL_WINDOW_HIDDEN : 0u;
         _window = SDL_CreateWindow(cfg.title ? cfg.title : "LHAL Display", static_cast<int>(cfg.width) * _cfg.scale,
@@ -112,8 +114,7 @@ public:
         _tex_w = cfg.width;
         _tex_h = cfg.height;
 
-        _token      = (_next_token == 0u) ? 1u : _next_token;
-        _next_token = (_token + 1u == 0u) ? 1u : (_token + 1u);
+        _token = nextToken();
         return LHAL_IF_V2_OK;
     }
 
@@ -133,9 +134,9 @@ public:
             SDL_DestroyWindow(_window);
             _window = nullptr;
         }
-        if (_owns_sdl_video) {
+        if (_sdl_video_inited) {
             SDL_QuitSubSystem(SDL_INIT_VIDEO);
-            _owns_sdl_video = false;
+            _sdl_video_inited = false;
         }
         _fb_mem.clear();
         _rgba_mem.clear();
@@ -178,6 +179,38 @@ private:
     bool checkToken(uint64_t token) const noexcept
     {
         return _token != 0u && token == _token && _texture != nullptr;
+    }
+
+    static bool isSupportedFormat(lhal_if_v2_pixel_format_t fmt) noexcept
+    {
+        if (fmt == nullptr) {
+            return false;
+        }
+        switch (fmt->format_id) {
+            case LHAL_IF_V2_PIXEL_FMT_ID_RGB565_BE:
+            case LHAL_IF_V2_PIXEL_FMT_ID_RGB565_LE:
+            case LHAL_IF_V2_PIXEL_FMT_ID_RGB888:
+            case LHAL_IF_V2_PIXEL_FMT_ID_BGR888:
+            case LHAL_IF_V2_PIXEL_FMT_ID_RGBA8888:
+            case LHAL_IF_V2_PIXEL_FMT_ID_BGRA8888:
+            case LHAL_IF_V2_PIXEL_FMT_ID_GRAY8:
+            case LHAL_IF_V2_PIXEL_FMT_ID_MONO1_MSB:
+            case LHAL_IF_V2_PIXEL_FMT_ID_MONO1_LSB:
+            case LHAL_IF_V2_PIXEL_FMT_ID_INDEX8:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static uint64_t nextToken() noexcept
+    {
+        static std::atomic<uint32_t> counter{1u};
+        uint32_t v = counter.fetch_add(1u, std::memory_order_relaxed);
+        if (v == 0u) {
+            v = counter.fetch_add(1u, std::memory_order_relaxed);
+        }
+        return static_cast<uint64_t>(v);
     }
 
     static uint8_t expand5To8(uint8_t v) noexcept
@@ -286,13 +319,15 @@ private:
         const uint16_t lw = logicalWidth();
         const uint16_t lh = logicalHeight();
         if (_tex_w != lw || _tex_h != lh) {
+            SDL_Texture* next_tex =
+                SDL_CreateTexture(_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, lw, lh);
+            if (next_tex == nullptr) {
+                return LHAL_IF_V2_IO_ERROR;
+            }
             if (_texture != nullptr) {
                 SDL_DestroyTexture(_texture);
             }
-            _texture = SDL_CreateTexture(_renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, lw, lh);
-            if (_texture == nullptr) {
-                return LHAL_IF_V2_OUT_OF_RESOURCE;
-            }
+            _texture = next_tex;
             SDL_SetTextureScaleMode(_texture, SDL_SCALEMODE_NEAREST);
             _tex_w = lw;
             _tex_h = lh;
@@ -319,8 +354,12 @@ private:
             flp = SDL_FLIP_VERTICAL;
         }
 
-        SDL_RenderTextureRotated(_renderer, _texture, nullptr, nullptr, angle, nullptr, flp);
-        SDL_RenderPresent(_renderer);
+        if (!SDL_RenderTextureRotated(_renderer, _texture, nullptr, nullptr, angle, nullptr, flp)) {
+            return LHAL_IF_V2_IO_ERROR;
+        }
+        if (!SDL_RenderPresent(_renderer)) {
+            return LHAL_IF_V2_IO_ERROR;
+        }
         return LHAL_IF_V2_OK;
     }
 
@@ -329,6 +368,9 @@ private:
         auto* self = static_cast<Sdl3Display*>(ctx);
         if (self == nullptr || !self->checkToken(token)) {
             return LHAL_IF_V2_CLOSED;
+        }
+        if (out_info == nullptr) {
+            return LHAL_IF_V2_INVALID_ARGUMENT;
         }
         auto h                       = self->_fb.handle();
         const lhal_if_v2_status_t st = h.getInfo(*out_info);
@@ -439,6 +481,9 @@ private:
                                   LHAL_IF_V2_DISPLAY_TRANSFORM_MIRROR_Y;
         if ((transform_flags & ~kAll) != 0u) {
             return LHAL_IF_V2_INVALID_ARGUMENT;
+        }
+        if (self->_fb.isLocked()) {
+            return LHAL_IF_V2_BUSY;
         }
         const bool prev_swap = (self->_transform & LHAL_IF_V2_DISPLAY_TRANSFORM_SWAP_XY) != 0u;
         const bool next_swap = (transform_flags & LHAL_IF_V2_DISPLAY_TRANSFORM_SWAP_XY) != 0u;
@@ -552,12 +597,11 @@ private:
     uint16_t _tex_w         = 0u;
     uint16_t _tex_h         = 0u;
     uint64_t _token         = 0u;
-    uint64_t _next_token    = 1u;
     uint32_t _transform     = LHAL_IF_V2_DISPLAY_TRANSFORM_NONE;
     uint16_t _brightness    = 65535u;
     bool _power_on          = true;
     bool _sleeping          = false;
-    bool _owns_sdl_video    = false;
+    bool _sdl_video_inited  = false;
     bool _quit_req          = false;
 };
 
