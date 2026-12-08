@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
-// Header-only C++17 sugar over the frozen C-ABI in <lhal_if/v2/i2c.h>.
+// Header-only C++17 sugar over the frozen C-ABI in <lhal_if/v2/bus/i2c.h>.
 // Shared byte-identically across all HAL distributions; vendor namespaces
 // re-export these types via `using lhal_if::v2::I2cHandle;` etc. so handles
 // are the exact same C++ type across brands with zero conversion overhead.
-#ifndef LHAL_IF_V2_I2C_HPP_
-#define LHAL_IF_V2_I2C_HPP_
+#ifndef LHAL_IF_V2_BUS_I2C_HPP_
+#define LHAL_IF_V2_BUS_I2C_HPP_
 
 #include "i2c.h"
 #if !defined(LHAL_IF_V2_I2C_ABI_ID) || (LHAL_IF_V2_I2C_ABI_ID != 0x02000001u)
-#error "Incompatible lhal_if/v2/i2c.h included"
+#error "Incompatible lhal_if/v2/bus/i2c.h included"
 #endif
 
 #include <stddef.h>
@@ -137,4 +137,4 @@ private:
 
 }  // namespace lhal_if::v2
 
-#endif  // LHAL_IF_V2_I2C_HPP_
+#endif  // LHAL_IF_V2_BUS_I2C_HPP_

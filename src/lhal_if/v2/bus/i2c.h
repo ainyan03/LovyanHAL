@@ -9,14 +9,14 @@
  *   Never append fields to structs under this ABI ID; extensions must use new
  *   struct names and query_ext().
  * - Shared across HAL distributions under the common include path
- *   <lhal_if/v2/i2c.h> (or a byte-identical fallback copy in drivers).
+ *   <lhal_if/v2/bus/i2c.h> (or a byte-identical fallback copy in drivers).
  */
-#ifndef LHAL_IF_V2_I2C_H_
-#define LHAL_IF_V2_I2C_H_
+#ifndef LHAL_IF_V2_BUS_I2C_H_
+#define LHAL_IF_V2_BUS_I2C_H_
 
 #define LHAL_IF_V2_I2C_ABI_ID 0x02000001u
 
-#include "common.h"
+#include "../common.h"
 #if !defined(LHAL_IF_V2_COMMON_ABI_ID) || (LHAL_IF_V2_COMMON_ABI_ID != 0x02000001u)
 #error "Incompatible lhal_if/v2/common.h included"
 #endif
@@ -107,4 +107,4 @@ lhal_if_v2_status_t lhal_if_v2_i2c_close(lhal_if_v2_i2c_handle_t* handle);
 }
 #endif
 
-#endif /* LHAL_IF_V2_I2C_H_ */
+#endif /* LHAL_IF_V2_BUS_I2C_H_ */

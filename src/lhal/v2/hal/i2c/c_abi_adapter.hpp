@@ -2,7 +2,7 @@
 #ifndef LHAL_I2C_C_ABI_ADAPTER_HPP_
 #define LHAL_I2C_C_ABI_ADAPTER_HPP_
 
-#include "../../../../lhal_if/v2/i2c.hpp"
+#include "../../../../lhal_if/v2/bus/i2c.hpp"
 #include "./i2c.hpp"
 
 #include <cstring>

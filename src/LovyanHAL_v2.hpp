@@ -24,7 +24,7 @@
 // C++17-syntax errors. Skipping the body keeps it to exactly one message.
 #if !defined(__cplusplus)
 
-#error "LovyanHAL_v2.hpp is a C++17 header. From pure C, include <lhal_if/v2/common.h> and <lhal_if/v2/i2c.h> instead."
+#error "LovyanHAL_v2.hpp is a C++17 header. From pure C, include <lhal_if/v2/common.h> and <lhal_if/v2/bus/i2c.h> instead."
 
 #elif __cplusplus < 201703L
 

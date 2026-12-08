@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT
- * Pure C translation unit verifying that <lhal_if/v2/i2c.h> compiles cleanly
+ * Pure C translation unit verifying that <lhal_if/v2/bus/i2c.h> compiles cleanly
  * under C and works end-to-end without any C++ wrapper.
  */
-#include <lhal_if/v2/i2c.h>
+#include <lhal_if/v2/bus/i2c.h>
 
 #include <stddef.h>
 #include <stdint.h>

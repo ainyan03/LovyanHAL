@@ -8,7 +8,7 @@ Zero-dependency portable C++17 Hardware Abstraction Layer (GPIO / I2C / SPI / UA
 
 - `src/LovyanHAL_v2.hpp`, `src/LovyanHAL_v2_remote.hpp` — Version-pinned v2 public entry headers
 - `src/LovyanHAL.hpp`, `src/LovyanHAL_remote.hpp` — Default entry headers (currently forward to v2)
-- `src/lhal_if/v2/` — Frozen C-ABI (`common.h`, `i2c.h`) and header-only C++ convenience wrapper (`i2c.hpp`)
+- `src/lhal_if/v2/` — Frozen C-ABI (`common.h`, `bus/i2c.h`, `image/{pixel_format_ids,pixel_format,view,display}.h`) and header-only C++ convenience wrappers (`bus/i2c.hpp`, `image/display.hpp`)
 - `src/lhal/v2/` — Core public headers in `namespace lhal::v2` / `lhal::v2::variants` (the 8 `.inl` files remaining under `src/lhal/v2/` are header-included inline/macro bodies, not TU-only sources)
 - `src/lovyan_hal/v2/` — Implementation translation units (`core.cpp`, `peripherals.cpp`, `bytecode.cpp`, `remote.cpp`)
 - `impl/lhal/v2/` — Internal `.inl` implementation bodies (kept outside `src/` so Arduino include scanning does not expose internal implementation files)

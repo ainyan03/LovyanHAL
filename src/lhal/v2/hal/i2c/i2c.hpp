@@ -2,7 +2,7 @@
 #ifndef LHAL_I2C_I2C_HPP_
 #define LHAL_I2C_I2C_HPP_
 
-#include "../../../../lhal_if/v2/i2c.hpp"
+#include "../../../../lhal_if/v2/bus/i2c.hpp"
 #include "../bus/wire_codec.hpp"
 #include "../assert.hpp"
 #include "../bus/bus.hpp"

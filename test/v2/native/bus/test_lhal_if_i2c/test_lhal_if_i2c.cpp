@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Native gtest for the frozen C-ABI contract (<lhal_if/v2/i2c.{h,hpp}>),
+// Native gtest for the frozen C-ABI contract (<lhal_if/v2/bus/i2c.{h,hpp}>),
 // brand namespace re-exports, pre-START plan validation, close retry token
 // preservation, and pure-C direct usage.
 
@@ -7,7 +7,7 @@
 #include "support/default_hal.hpp"
 #include "support/gtest_watchdog.hpp"
 #include <LovyanHAL.hpp>
-#include <lhal_if/v2/i2c.hpp>
+#include <lhal_if/v2/bus/i2c.hpp>
 
 #include <cstdint>
 #include <type_traits>
