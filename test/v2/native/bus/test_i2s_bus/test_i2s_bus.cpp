@@ -358,7 +358,7 @@ TEST(I2sBusView, AcquiredBusReturnsKindI2S)
 
     auto r = hal.I2S.acquire(cfg);
     ASSERT_TRUE(r.has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(r.value())->getBusKind(), v2::types::bus_kind_t::I2S);
+    EXPECT_EQ(lhal_test_support::peekBus(r.value())->getBusKind(), v2::types::bus_kind_t::I2S);
 }
 
 TEST(I2sBusView, StaticPolicyCommitIsNoop)
@@ -677,7 +677,7 @@ TEST(I2sRole, RoleRidesOnAcquiredBusConfig)
     ASSERT_TRUE(r.has_value());
     // The acquired bus exposes the role that was set on the config (getConfig()
     // is covariant on i2s::IBus, so role survives the facade's slice to _config).
-    EXPECT_EQ(m5hal_test_support::peekBus(r.value())->getConfig().role, v2::i2s::IBusConfig::Role::Slave);
+    EXPECT_EQ(lhal_test_support::peekBus(r.value())->getConfig().role, v2::i2s::IBusConfig::Role::Slave);
 }
 
 TEST(I2sRole, DefaultRoleIsMaster)
@@ -690,7 +690,7 @@ TEST(I2sRole, DefaultRoleIsMaster)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
     return RUN_ALL_TESTS();
 }

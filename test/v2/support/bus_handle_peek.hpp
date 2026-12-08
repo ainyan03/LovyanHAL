@@ -17,14 +17,14 @@
 // a test that leaves such a bus on purpose must settle it before it returns.
 //
 // Usage (after InitGoogleTest, before RUN_ALL_TESTS):
-//     m5hal_test_support::installBusRegistryCleanup();
+//     lhal_test_support::installBusRegistryCleanup();
 
 #include <LovyanHAL.hpp>
 #include <gtest/gtest.h>
 
 #include <cstdio>
 
-namespace m5hal_test_support {
+namespace lhal_test_support {
 
 template <::lhal::v2::types::bus_kind_t Kind>
 struct KindBusOf;
@@ -106,6 +106,6 @@ inline void installBusRegistryCleanup(void)
     ::testing::UnitTest::GetInstance()->listeners().Append(new BusRegistryCleanup());
 }
 
-}  // namespace m5hal_test_support
+}  // namespace lhal_test_support
 
 #endif  // LHAL_TEST_V2_SUPPORT_BUS_HANDLE_PEEK_HPP

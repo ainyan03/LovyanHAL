@@ -103,7 +103,7 @@ struct I2cIntentHarness {
     }
     ~I2cIntentHarness()
     {
-        m5hal_test_support::closeDomainBuses(backend.ownerDomainId());
+        lhal_test_support::closeDomainBuses(backend.ownerDomainId());
     }
 };
 
@@ -162,7 +162,7 @@ TEST(I2cBusIntent, BackendWithoutADomainIdRefusesBeforeTouchingDirectUsersBuses)
         auto acquired = h.view.acquire(reqByIndex(1, v2::bus::automatic()));
         ASSERT_FALSE(acquired.has_value());
         EXPECT_EQ(acquired.error(), v2::error::error_t::OUT_OF_RESOURCE);
-        EXPECT_NE(m5hal_test_support::peekBus(direct_handle), nullptr);
+        EXPECT_NE(lhal_test_support::peekBus(direct_handle), nullptr);
     }
     for (auto id : ids) {
         registry.releaseDomainId(id);
@@ -302,12 +302,12 @@ TEST(I2cBusIntent, ConcurrentLogicalRetagAndCommitAreSerialized)
     ASSERT_TRUE(same.has_value()) << "err=" << v2::error::toString(same.error());
     auto committed = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_TRUE(committed.has_value()) << "err=" << v2::error::toString(committed.error());
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kSw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kSw);
     same = h.view.acquire(reqByIndex(0, v2::i2c::requireHardware()));
     ASSERT_TRUE(same.has_value()) << "err=" << v2::error::toString(same.error());
     committed = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_TRUE(committed.has_value()) << "err=" << v2::error::toString(committed.error());
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kHw);
 }
 
 namespace {
@@ -373,11 +373,11 @@ TEST(I2cBusIntent, RetagAfterSnapshotDoesNotChangeInFlightCommit)
 
     EXPECT_EQ(commit_error.load(std::memory_order_acquire), v2::error::error_t::OK);
     EXPECT_EQ(state.factory_forbid.load(std::memory_order_relaxed), 0u);
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kHw);
 
     auto committed = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_TRUE(committed.has_value()) << "err=" << v2::error::toString(committed.error());
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kSw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kSw);
     g_snapshot_overlap = nullptr;
 }
 
@@ -437,8 +437,8 @@ TEST(I2cBusIntent, ExternalClaimSurvivesCommitAndMasterAutoAvoidsIt)
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
     // The claim must survive commitBuses(lhal::v2::bus::WaitForever{})'s pool rebuild (_syncPoolFromLive
     // -> releaseAll) and keep the master's automatic request off controller 0.
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->controllerId(), 1);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->controllerId(), 1);
 }
 
 TEST(I2cBusIntent, MasterRequireClaimedControllerFailsOutOfResource)
@@ -494,8 +494,8 @@ TEST(I2cBusIntent, ReleaseClaimedControllerAllowsMasterToUseIt)
     auto bus = h.view.acquire(reqByIndex(0, v2::i2c::requireController(0)));
     ASSERT_TRUE(bus.has_value()) << "err=" << v2::error::toString(bus.error());
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->controllerId(), 0);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->controllerId(), 0);
 }
 
 TEST(I2cBusIntent, ClaimControllerRequireSeparatesConfigErrorFromShortage)
@@ -1039,7 +1039,7 @@ TEST(I2cBusIntent, UniformKindRequireLowPowerFailsInsteadOfSilentSuccess)
     auto res = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), v2::error::error_t::OUT_OF_RESOURCE);
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kSw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kSw);
 }
 
 // --- Pin-domain eligibility ---------------------------------------------
@@ -1222,7 +1222,7 @@ struct I2cLpHarness {
     }
     ~I2cLpHarness()
     {
-        m5hal_test_support::closeDomainBuses(backend.ownerDomainId());
+        lhal_test_support::closeDomainBuses(backend.ownerDomainId());
     }
 };
 
@@ -1235,13 +1235,13 @@ TEST(I2cBusIntent, LowPowerLogicalAcquireAutoFillsFixedPins)
         v2::i2c::LogicalBusConfig{}.setPinScl(-1).setPinSda(-1).setIntent(v2::i2c::requireLowPower());
     auto bus = h.view.acquire(req);
     ASSERT_TRUE(bus.has_value()) << "err=" << v2::error::toString(bus.error());
-    const auto& cfg = static_cast<const v2::i2c::IBusConfig&>(m5hal_test_support::peekBus(bus.value())->getConfig());
+    const auto& cfg = static_cast<const v2::i2c::IBusConfig&>(lhal_test_support::peekBus(bus.value())->getConfig());
     EXPECT_EQ(cfg.pin_scl, kLpFixedScl);
     EXPECT_EQ(cfg.pin_sda, kLpFixedSda);
 
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value())->controllerId(), 1);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value())->controllerId(), 1);
 }
 
 TEST(I2cBusIntent, LowPowerLogicalAcquireRejectsMismatchedExplicitPins)
@@ -1264,7 +1264,7 @@ TEST(I2cBusIntent, NonLowPowerLogicalAcquirePreservesUnsetPins)
         v2::i2c::LogicalBusConfig{}.setPinScl(-1).setPinSda(-1).setIntent(v2::i2c::requireHardware());
     auto bus = h.view.acquire(req);
     ASSERT_TRUE(bus.has_value()) << "err=" << v2::error::toString(bus.error());
-    const auto& cfg = static_cast<const v2::i2c::IBusConfig&>(m5hal_test_support::peekBus(bus.value())->getConfig());
+    const auto& cfg = static_cast<const v2::i2c::IBusConfig&>(lhal_test_support::peekBus(bus.value())->getConfig());
     EXPECT_EQ(cfg.pin_scl, -1);
     EXPECT_EQ(cfg.pin_sda, -1);
 }
@@ -1405,8 +1405,8 @@ TEST(I2cBusIntentSwapRollback, DemoteClosesOldHardwareBeforeBuildingPlaceholder)
     auto a = h.view.acquire(reqByIndex(0, v2::bus::automatic()));
     ASSERT_TRUE(a.has_value()) << "err=" << v2::error::toString(a.error());
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(a.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(a.value())->controllerId(), 0);
+    EXPECT_EQ(lhal_test_support::peekBus(a.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(a.value())->controllerId(), 0);
 
     // B requires controller 0: with hw_capacity=1, A has nowhere to hop and
     // must fully demote to its software placeholder.
@@ -1416,9 +1416,9 @@ TEST(I2cBusIntentSwapRollback, DemoteClosesOldHardwareBeforeBuildingPlaceholder)
     // backend ("make:sw"), which is not part of the swap under test.
     guard.state.log.clear();
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(b.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(b.value())->controllerId(), 0);
-    EXPECT_EQ(m5hal_test_support::peekBus(a.value())->backendKind(), kSw);
+    EXPECT_EQ(lhal_test_support::peekBus(b.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(b.value())->controllerId(), 0);
+    EXPECT_EQ(lhal_test_support::peekBus(a.value())->backendKind(), kSw);
 
     ASSERT_GE(guard.state.log.size(), 2u);
     EXPECT_EQ(guard.state.log[0], "close:hw0");  // A's old hardware closes FIRST
@@ -1433,7 +1433,7 @@ TEST(I2cBusIntentSwapRollback, DemoteFailureRollsBackToSameHardwareController)
     auto a = h.view.acquire(reqByIndex(0, v2::bus::automatic()));
     ASSERT_TRUE(a.has_value()) << "err=" << v2::error::toString(a.error());
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
-    ASSERT_EQ(m5hal_test_support::peekBus(a.value())->controllerId(), 0);
+    ASSERT_EQ(lhal_test_support::peekBus(a.value())->controllerId(), 0);
 
     auto b = h.view.acquire(reqByIndex(1, v2::i2c::requireController(0)));
     ASSERT_TRUE(b.has_value()) << "err=" << v2::error::toString(b.error());
@@ -1445,14 +1445,14 @@ TEST(I2cBusIntentSwapRollback, DemoteFailureRollsBackToSameHardwareController)
     auto res                 = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), v2::error::error_t::OUT_OF_RESOURCE);
-    EXPECT_EQ(m5hal_test_support::peekBus(a.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(a.value())->controllerId(), 0);  // rolled back onto the same controller
+    EXPECT_EQ(lhal_test_support::peekBus(a.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(a.value())->controllerId(), 0);  // rolled back onto the same controller
 
     // B never got promoted: the resolver's demote step (still holding
     // controller 0 in its pool bookkeeping because the release-on-failure
     // path is skipped for a failed demote) leaves no free controller for
     // B's promote this pass -- not a double lease, just no controller freed.
-    EXPECT_EQ(m5hal_test_support::peekBus(b.value())->backendKind(), kSw);
+    EXPECT_EQ(lhal_test_support::peekBus(b.value())->backendKind(), kSw);
     EXPECT_EQ(h.adapter.allocationCore()->hardwareInUse(), 1u);  // only A's controller 0
 }
 
@@ -1465,8 +1465,8 @@ TEST(I2cBusIntentSwapRollback, DemoteRollbackAlsoFailingLeavesPendingAndReleases
     ASSERT_TRUE(x.has_value()) << "err=" << v2::error::toString(x.error());
     auto committed = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_TRUE(committed.has_value()) << "err=" << v2::error::toString(committed.error());
-    ASSERT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(), kHw);
-    ASSERT_EQ(m5hal_test_support::peekBus(x.value())->controllerId(), 0);
+    ASSERT_EQ(lhal_test_support::peekBus(x.value())->backendKind(), kHw);
+    ASSERT_EQ(lhal_test_support::peekBus(x.value())->controllerId(), 0);
 
     // Retag the same logical bus for software so this commit demotes it. Both
     // the placeholder build and the old-hardware reconstruction then fail:
@@ -1480,9 +1480,9 @@ TEST(I2cBusIntentSwapRollback, DemoteRollbackAlsoFailingLeavesPendingAndReleases
     auto res                 = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), v2::error::error_t::OUT_OF_RESOURCE);
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(),
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->backendKind(),
               kSw);  // safe default query answer for "no backend"
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->controllerId(), -1);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->controllerId(), -1);
     EXPECT_EQ(h.adapter.allocationCore()->hardwareInUse(), 0u);
 
     // A later hardware request rebuilds the backend normally after the
@@ -1491,8 +1491,8 @@ TEST(I2cBusIntentSwapRollback, DemoteRollbackAlsoFailingLeavesPendingAndReleases
     ASSERT_TRUE(same.has_value()) << "err=" << v2::error::toString(same.error());
     committed = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_TRUE(committed.has_value()) << "err=" << v2::error::toString(committed.error());
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->controllerId(), 0);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->controllerId(), 0);
 }
 
 TEST(I2cBusIntentSwapRollback, PromoteFailureKeepsPlaceholderAndControllerIsNotLeaked)
@@ -1502,7 +1502,7 @@ TEST(I2cBusIntentSwapRollback, PromoteFailureKeepsPlaceholderAndControllerIsNotL
 
     auto x = h.view.acquire(reqByIndex(0, v2::bus::automatic()));
     ASSERT_TRUE(x.has_value()) << "err=" << v2::error::toString(x.error());
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(), kSw);  // software until commit
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->backendKind(), kSw);  // software until commit
 
     // The hardware build the promote needs fails once. swapBackendWith
     // rolls back to a freshly-made placeholder instead of leaving X without
@@ -1511,14 +1511,14 @@ TEST(I2cBusIntentSwapRollback, PromoteFailureKeepsPlaceholderAndControllerIsNotL
     auto res                 = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), v2::error::error_t::OUT_OF_RESOURCE);
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(), kSw);
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->controllerId(), -1);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->backendKind(), kSw);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->controllerId(), -1);
     EXPECT_EQ(h.adapter.allocationCore()->hardwareInUse(), 0u);  // controller 0 not leaked
 
     // The controller is obtainable on a later commit once the build works.
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->controllerId(), 0);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->controllerId(), 0);
 }
 
 TEST(I2cBusIntentSwapRollback, PromoteRollbackAlsoFailingLeavesPendingWithLoudError)
@@ -1537,15 +1537,15 @@ TEST(I2cBusIntentSwapRollback, PromoteRollbackAlsoFailingLeavesPendingWithLoudEr
     auto res                 = h.view.commitBuses(lhal::v2::bus::WaitForever{});
     ASSERT_FALSE(res.has_value());
     EXPECT_EQ(res.error(), v2::error::error_t::OUT_OF_RESOURCE);
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(),
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->backendKind(),
               kSw);  // safe default query answer for "no backend"
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->controllerId(), -1);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->controllerId(), -1);
     EXPECT_EQ(h.adapter.allocationCore()->hardwareInUse(), 0u);
 
     // The next commit (both factories healthy again) recovers normally.
     ASSERT_TRUE(h.view.commitBuses(lhal::v2::bus::WaitForever{}).has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->backendKind(), kHw);
-    EXPECT_EQ(m5hal_test_support::peekBus(x.value())->controllerId(), 0);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->backendKind(), kHw);
+    EXPECT_EQ(lhal_test_support::peekBus(x.value())->controllerId(), 0);
 }
 
 // The seqlock reader must stay live and consistent while a writer holds
@@ -1593,7 +1593,7 @@ TEST(FacadeCapabilitiesSnapshot, ReaderStaysConsistentWhileWriterHoldsSequenceOd
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
     return RUN_ALL_TESTS();
 }

@@ -270,7 +270,7 @@ extern "C" void app_main(void)
             vTaskDelay(1);
         }
     };
-    if (::xTaskCreate(serve, "m5hal_srv", 8192, nullptr, 5, nullptr) != pdPASS) {
+    if (::xTaskCreate(serve, "lhal_srv", 8192, nullptr, 5, nullptr) != pdPASS) {
         LHAL_LOGE(TAG, "server task create failed");
     }
 }

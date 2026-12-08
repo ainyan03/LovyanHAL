@@ -331,7 +331,7 @@ public:
             if (_direct_backend) {
                 auto result  = _harness.bus.transferBackend(_harness.accessor.context, spi::TransferDesc{},
                                                             &_nested_source, _nested.size, nullptr, 0);
-                nested_error = m5hal_test_support::resultError(result);
+                nested_error = lhal_test_support::resultError(result);
             } else {
                 auto result  = _harness.accessor.transfer(spi::TransferDesc{}, _nested, {});
                 nested_error = result.has_value() ? error::error_t::OK : result.error();
@@ -363,7 +363,7 @@ void expectNestedTxRejected(size_t enter_at, size_t nested_size, bool direct_bac
     EXPECT_EQ(source.nested_error, error::error_t::BUSY);
     ASSERT_TRUE(sent.has_value()) << error::toString(sent.error());
     EXPECT_EQ(sent->tx, outer.size());
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     auto status = harness.accessor.getLastTransferStatus();
     ASSERT_TRUE(status.has_value()) << error::toString(status.error());
     EXPECT_EQ(status->transfer_id, 1u);
@@ -390,7 +390,7 @@ public:
     {
         if (auto* scope = std::exchange(guard, nullptr)) {
             auto ended   = scope->finish();
-            finish_error = m5hal_test_support::resultError(ended);
+            finish_error = lhal_test_support::resultError(ended);
         }
         return MemorySource::peek(max_len);
     }
@@ -480,7 +480,7 @@ TEST(EspidfSpiMaster, BounceIsBorrowedForTheTransferAndReturned)
     EXPECT_EQ(reinterpret_cast<uintptr_t>(driver.queued.front()->tx_buffer) % 64, 0u);
     EXPECT_EQ(lhal_hostharness::alignedHeapAllocations, allocations);
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     EXPECT_EQ(allocator.freeTempBlocks(), 1u);
     EXPECT_EQ(lhal_hostharness::heapFrees, freed);
 
@@ -496,7 +496,7 @@ TEST(EspidfSpiMaster, BounceIsBorrowedForTheTransferAndReturned)
     EXPECT_TRUE(driver.queued.empty());
     EXPECT_EQ(allocator.freeTempBlocks(), 0u);
     ended = accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     const auto closed = bus.close();
     ASSERT_TRUE(closed.has_value()) << error::toString(closed.error());
     EXPECT_EQ(lhal_hostharness::heapFrees, freed);
@@ -515,13 +515,13 @@ TEST(EspidfSpiMaster, DescriptorsWithoutInternalDmaHeapFailTheFirstAccess)
     lhal_hostharness::denyDmaHeapAlloc = true;
     const auto denied                   = accessor.beginAccess(bus::WaitFor::ms(0));
     lhal_hostharness::denyDmaHeapAlloc = false;
-    EXPECT_EQ(m5hal_test_support::resultError(denied), error::error_t::OUT_OF_RESOURCE);
+    EXPECT_EQ(lhal_test_support::resultError(denied), error::error_t::OUT_OF_RESOURCE);
     EXPECT_FALSE(accessor.inAccess());
 
     const auto begun = accessor.beginAccess(bus::WaitFor::ms(0));
     ASSERT_TRUE(begun.has_value()) << error::toString(begun.error());
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
 }
 
 TEST(EspidfSpiMaster, TempHeapReallocationPreservesAlignmentAndData)
@@ -645,7 +645,7 @@ TEST(EspidfSpiMaster, ScopedAccessKeepsOwnershipAfterCallbackFinishIsRejected)
         SCOPED_TRACE(finish_explicitly);
         Harness harness;
         auto ended = harness.accessor.endAccess();
-        ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+        ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
         FinishAttemptSource source{tx.data(), tx.size()};
         {
             bus::ScopedAccess guard{harness.accessor, bus::WaitFor::ms(0)};
@@ -658,7 +658,7 @@ TEST(EspidfSpiMaster, ScopedAccessKeepsOwnershipAfterCallbackFinishIsRejected)
             EXPECT_TRUE(harness.accessor.inAccess());
             if (finish_explicitly) {
                 auto finished = guard.finish();
-                EXPECT_TRUE(finished.has_value()) << error::toString(m5hal_test_support::resultError(finished));
+                EXPECT_TRUE(finished.has_value()) << error::toString(lhal_test_support::resultError(finished));
                 EXPECT_FALSE(guard.has_value());
             }
         }
@@ -936,7 +936,7 @@ TEST(EspidfSpiMaster, CommitFailureIsAbortedForPollingAndQueue)
     EXPECT_LT(callIndex(driver.call_order, "poll_data"), driver.call_order.size());
     EXPECT_EQ(driver.queue_attempts, 1u);
     auto ended = harness.accessor.endAccess();
-    EXPECT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    EXPECT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
 }
 
 TEST(EspidfSpiMaster, PollingFailureLeavesNoOutstandingTransfer)
@@ -1036,7 +1036,7 @@ TEST(EspidfSpiMaster, DeferredTxSurvivesEmptyDmaQueueBetweenRefills)
     EXPECT_EQ(status->completion, bus::CompletionLevel::Complete);
     EXPECT_EQ(status->totals.tx, tx.size());
     auto ended = harness.accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
 }
 
 TEST(EspidfSpiMaster, ExplicitTxReturnsAcceptedUntilPolledToCompletion)
@@ -1105,7 +1105,7 @@ TEST(EspidfSpiMaster, SugarWriteInsideExplicitAccessSurvivesStackReuse)
     // DMA still borrows the Source for the tail after write() returns.
     overwriteCallStack();
     auto ended = harness.accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     EXPECT_TRUE(driver.transmitted == tx);
 }
 
@@ -1165,7 +1165,7 @@ TEST(EspidfSpiMaster, OneShotReadReturnsDataWhenCsReleaseFails)
 {
     Harness harness;
     auto ended = harness.accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     const uint8_t expected = lhal_hostharness::fakeSpiMaster().next_rx_byte;
     std::array<uint8_t, 4> rx{};
     lhal_hostharness::gpioFailLevelPin = 4;
@@ -1179,7 +1179,7 @@ TEST(EspidfSpiMaster, OneShotReadReturnsDataWhenCsReleaseFails)
     EXPECT_EQ(*read, rx.size());
     EXPECT_TRUE(std::all_of(rx.begin(), rx.end(), [expected](uint8_t byte) { return byte == expected; }));
     EXPECT_FALSE(harness.accessor.inAccess());
-    EXPECT_TRUE(closed.has_value()) << error::toString(m5hal_test_support::resultError(closed));
+    EXPECT_TRUE(closed.has_value()) << error::toString(lhal_test_support::resultError(closed));
 }
 
 TEST(EspidfSpiMaster, OneShotTxReturnsCompletionError)
@@ -1265,14 +1265,14 @@ TEST(EspidfSpiMaster, FailedReapEndsBusyAndRetainsDescriptorForCleanup)
     EXPECT_EQ(confirmed->transfer_id, status->transfer_id);
     EXPECT_EQ(confirmed->error, status->error);
     auto ended = harness.accessor.endAccess();
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
     EXPECT_FALSE(harness.accessor.inAccess());
     EXPECT_TRUE(driver.queued.empty());
 
     auto reopened = harness.accessor.beginAccess(bus::WaitFor::ms(0));
     ASSERT_TRUE(reopened.has_value()) << error::toString(reopened.error());
     auto closed = harness.accessor.endAccess();
-    EXPECT_TRUE(closed.has_value()) << error::toString(m5hal_test_support::resultError(closed));
+    EXPECT_TRUE(closed.has_value()) << error::toString(lhal_test_support::resultError(closed));
 }
 
 TEST(EspidfSpiMaster, FirstQueueRejectionIsAbortedAfterAnyMetaPhase)
@@ -1305,7 +1305,7 @@ TEST(EspidfSpiMaster, FirstQueueRejectionIsAbortedAfterAnyMetaPhase)
         EXPECT_EQ(status->completion, i == 0 ? bus::CompletionLevel::None : bus::CompletionLevel::Aborted);
         EXPECT_EQ(status->error, error::error_t::OUT_OF_RESOURCE);
         auto ended = harness.accessor.endAccess();
-        EXPECT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+        EXPECT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     }
 }
 
@@ -1364,7 +1364,7 @@ TEST(EspidfSpiMaster, ResultFailureReclaimsDescriptorAndIsReportedOnce)
     ASSERT_TRUE(sent.has_value());
     auto ended = harness.accessor.endAccess();
     EXPECT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
     EXPECT_TRUE(driver.queued.empty());
     EXPECT_FALSE(harness.accessor.inAccess());
     auto status = harness.accessor.getLastTransferStatus();
@@ -1382,7 +1382,7 @@ TEST(EspidfSpiMaster, RemovalSynchronizesDevicesThatUsedInterrupts)
         auto sent = harness.accessor.transfer(spi::TransferDesc{}, {tx.data(), count}, {});
         ASSERT_TRUE(sent.has_value()) << "transfer err=" << error::toString(sent.error());
         auto ended = harness.accessor.endAccess();
-        ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+        ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
         auto closed = harness.bus.close();
         ASSERT_TRUE(closed.has_value()) << "close err=" << error::toString(closed.error());
 
@@ -1409,7 +1409,7 @@ TEST(EspidfSpiMaster, FailedCsReleaseIsEndingFailureAndCloseRetriesThePin)
     lhal_hostharness::gpioFailLevel    = 1;
     auto ended                          = harness.accessor.endAccess();
     EXPECT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
     auto rejected = harness.accessor.beginAccess(bus::WaitFor::ms(0));
     EXPECT_FALSE(rejected.has_value());
     if (!rejected.has_value()) EXPECT_EQ(rejected.error(), error::error_t::INVALID_ARGUMENT);
@@ -1437,7 +1437,7 @@ TEST(EspidfSpiMaster, CloseRetryReleasesHeapOnlyAfterDriverReturnsDescriptor)
     const auto ended                       = harness.accessor.endAccess();
     const auto failed_close                = harness.bus.close();
     driver.result_error_without_descriptor = ESP_OK;
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::INVALID_ARGUMENT);
     EXPECT_FALSE(failed_close.has_value());
     EXPECT_EQ(allocator.freeTempBlocks(), free_held);
     EXPECT_EQ(lhal_hostharness::heapFrees, freed);
@@ -1459,7 +1459,7 @@ TEST(EspidfSpiMaster, EndingWhileDeferredSourceWaitsForRefillReportsUnderflow)
     source.available = 100;
     EXPECT_TRUE(harness.accessor.transferBusy());
     auto ended = harness.accessor.endAccess();
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::BUFFER_UNDERFLOW);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::BUFFER_UNDERFLOW);
     auto status = harness.accessor.getLastTransferStatus();
     ASSERT_TRUE(status.has_value()) << error::toString(status.error());
     EXPECT_EQ(status->completion, bus::CompletionLevel::Aborted);
@@ -1486,7 +1486,7 @@ TEST(EspidfSpiMaster, FailedDeferredReapKeepsDescriptorUntilExplicitRecovery)
     const auto frees_before                = lhal_hostharness::heapFrees;
     driver.result_error_without_descriptor = ESP_ERR_INVALID_ARG;
     const auto failed                      = spi::detail::DeferredTx::poll(harness.accessor);
-    EXPECT_EQ(m5hal_test_support::resultError(failed), error::error_t::INVALID_ARGUMENT);
+    EXPECT_EQ(lhal_test_support::resultError(failed), error::error_t::INVALID_ARGUMENT);
     const auto ended = spi::detail::DeferredTx::finishStuck(harness.accessor, error::error_t::INVALID_ARGUMENT);
     EXPECT_EQ(ended.ending(), bus::EndState::Stuck);
     EXPECT_EQ(ended.endingError(), error::error_t::INVALID_ARGUMENT);
@@ -1766,7 +1766,7 @@ TEST(EspidfSpiMaster, SharedMosiUsesThreeWireOnABusThatWiresMiso)
     // A full-duplex device on the same bus gets its own device without the
     // flag: the device cache keys on the data path.
     auto ended = harness.accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     ASSERT_TRUE(harness.accessor.setConfig(accessConfig()).has_value());
     ASSERT_TRUE(harness.accessor.beginAccess(::lhal::v2::bus::WaitFor::ms(1000)).has_value());
     auto full = harness.accessor.transfer(spi::TransferDesc{}, {}, {rx.data(), rx.size()});
@@ -2037,8 +2037,8 @@ TEST(RuntimeTaskIdentity, NullSkipsSelfLockAndCloseChecks)
         EXPECT_FALSE(busy.has_value());
         if (!busy.has_value()) EXPECT_EQ(busy.error(), error::error_t::TIMEOUT_ERROR);
         auto ended = harness.accessor.endAccess();
-        EXPECT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultOperation(ended))
-                                       << " ending_error=" << error::toString(m5hal_test_support::resultError(ended));
+        EXPECT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultOperation(ended))
+                                       << " ending_error=" << error::toString(lhal_test_support::resultError(ended));
     }
     auto closed = harness.bus.close();
     EXPECT_TRUE(closed.has_value()) << error::toString(closed.error());
@@ -2257,7 +2257,7 @@ TEST(EspidfSpiMaster, DerivedBlockSourceIsSentThroughItsOwnEof)
     auto result = harness.accessor.transfer(spi::TransferDesc{}, &records, 8, nullptr, 0);
     ASSERT_TRUE(result.has_value()) << "transfer err=" << error::toString(result.error());
     auto ended = harness.accessor.endAccess();
-    ASSERT_TRUE(ended.has_value()) << error::toString(m5hal_test_support::resultError(ended));
+    ASSERT_TRUE(ended.has_value()) << error::toString(lhal_test_support::resultError(ended));
     EXPECT_EQ(driver.transmitted, (std::vector<uint8_t>{0x10, 0x11, 0x12, 0x13}));
     for (const auto* descriptor : driver.queued) EXPECT_NE(descriptor->tx_buffer, run);
     EXPECT_EQ(records.totalBuffered(), 4u);
@@ -2266,6 +2266,6 @@ TEST(EspidfSpiMaster, DerivedBlockSourceIsSentThroughItsOwnEof)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }

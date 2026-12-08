@@ -150,8 +150,8 @@ namespace v2 = lhal::v2;
 #define ASSERT_RESULT_OK(expr)                                                                     \
     do {                                                                                           \
         auto result_ok = (expr);                                                                   \
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(result_ok))                                \
-            << "err=" << lhal::v2::error::toString(m5hal_test_support::resultError(result_ok)); \
+        ASSERT_TRUE(lhal_test_support::resultCompleted(result_ok))                                \
+            << "err=" << lhal::v2::error::toString(lhal_test_support::resultError(result_ok)); \
     } while (false)
 
 TEST(PdmContract, AppendsWireKindWithoutRenumberingExistingKinds)
@@ -389,7 +389,7 @@ TEST(PdmRemote, HasIndependentBusIdPool)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
     return RUN_ALL_TESTS();
 }

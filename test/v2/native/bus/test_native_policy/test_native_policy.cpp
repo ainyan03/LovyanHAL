@@ -73,7 +73,7 @@ TEST(NativePolicy, PosixUartPoliciesAreUnsupportedOnABackendWithoutALocalDomain)
 {
     namespace v2   = lhal::v2;
     namespace uart = lhal::v2::uart;
-    m5hal_test_support::NoLocalDomainBackend remote_like;
+    lhal_test_support::NoLocalDomainBackend remote_like;
     const uart::BusConfig config;
 
     auto by_path = uart::NativeProvider<native::Managed<uart::NativePath>>::acquire(
@@ -100,8 +100,8 @@ TEST(NativePolicy, PosixUartPoliciesAreUnsupportedOnABackendWithoutALocalDomain)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

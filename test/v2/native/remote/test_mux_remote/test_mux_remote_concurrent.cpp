@@ -841,7 +841,7 @@ TEST(MuxRemote, ConcurrentStreamQueueDeadlineExpiresBeforeSlotRelease)
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
     EXPECT_FALSE(result.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(result), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(result), error::error_t::TIMEOUT_ERROR);
     EXPECT_FALSE(interval.request_enqueued);
     EXPECT_LT(elapsed.count(), 1500);
     EXPECT_EQ(peer.requests.load(std::memory_order_acquire), 2u);

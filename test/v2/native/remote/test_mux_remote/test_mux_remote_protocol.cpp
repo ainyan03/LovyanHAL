@@ -1010,8 +1010,8 @@ TEST(E2EStreamTransfer, SPIFullDuplexEchoMatches)
     srv.join();
 
     ASSERT_TRUE(r.has_value()) << "transfer failed: " << error::toString(r.error());
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended))
-        << "end failed: " << error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended))
+        << "end failed: " << error::toString(lhal_test_support::resultOperation(ended));
     EXPECT_TRUE(tx_src.eof());
     ASSERT_EQ(rx_sink.written(), sizeof(rx_buf));
     for (size_t i = 0; i < sizeof(tx_data); ++i) {

@@ -18,7 +18,7 @@
 //
 // Usage (after InitGoogleTest, before RUN_ALL_TESTS):
 //     ::testing::InitGoogleTest(&argc, argv);
-//     m5hal_test_support::installGtestWatchdog();
+//     lhal_test_support::installGtestWatchdog();
 //
 // Budget: 30 s per test (the suites' slowest tests finish in ~1 s), 120 s
 // under ThreadSanitizer. Override with LHAL_GTEST_WATCHDOG_SEC; 0 disables.
@@ -48,7 +48,7 @@
 #define LHAL_GTEST_WATCHDOG_DEFAULT_SEC 30u
 #endif
 
-namespace m5hal_test_support {
+namespace lhal_test_support {
 
 // Snapshotted at OnTestStart so the SIGALRM handler stays async-signal-safe
 // (write + _exit only; no allocation, no gtest calls).
@@ -109,6 +109,6 @@ inline void installGtestWatchdog()
     ::testing::UnitTest::GetInstance()->listeners().Append(new WatchdogListener(seconds));
 }
 
-}  // namespace m5hal_test_support
+}  // namespace lhal_test_support
 
 #endif

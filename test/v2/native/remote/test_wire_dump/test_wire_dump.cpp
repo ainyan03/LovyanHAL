@@ -145,6 +145,6 @@ TEST(WireDumpWriterNullDump, WriteIsNoOpAndReportsFullSize)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }

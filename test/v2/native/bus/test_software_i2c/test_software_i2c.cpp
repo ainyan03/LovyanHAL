@@ -52,15 +52,15 @@ namespace {
 #define ASSERT_SERVICE_OK(expression)                                                            \
     do {                                                                                         \
         const auto result_ = (expression);                                                       \
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(result_))                                \
-            << "err=" << lhal::v2::error::toString(m5hal_test_support::resultError(result_)); \
+        ASSERT_TRUE(lhal_test_support::resultCompleted(result_))                                \
+            << "err=" << lhal::v2::error::toString(lhal_test_support::resultError(result_)); \
     } while (false)
 
 #define EXPECT_SERVICE_OK(expression)                                                            \
     do {                                                                                         \
         const auto result_ = (expression);                                                       \
-        EXPECT_TRUE(m5hal_test_support::resultCompleted(result_))                                \
-            << "err=" << lhal::v2::error::toString(m5hal_test_support::resultError(result_)); \
+        EXPECT_TRUE(lhal_test_support::resultCompleted(result_))                                \
+            << "err=" << lhal::v2::error::toString(lhal_test_support::resultError(result_)); \
     } while (false)
 
 #define EXPECT_SERVICE_RUN(expression, expected_progress)                                            \
@@ -1049,7 +1049,7 @@ TEST(SoftwareIBus, VirtualSlaveBusSoftwareAcksProbe)
     acc_cfg.stall_limit = ::lhal::v2::bus::WaitFor::ms(LHAL_TEST_WIRE_TIMEOUT_MS);
     lhal::v2::i2c::MasterAccessor accessor{bus, acc_cfg};
     auto r = accessor.probe();
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(r));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(r));
 }
 
 TEST(SoftwareIBus, AccessorTransferWaitsForItsOwnCompletion)
@@ -1082,9 +1082,9 @@ TEST(SoftwareIBus, AccessorTransferWaitsForItsOwnCompletion)
     ASSERT_TRUE(accessor.beginAccess().has_value());
     auto totals = accessor.transfer(lhal::v2::i2c::TransferDesc{}, lhal::v2::data::ConstDataSpan{tx, sizeof(tx)},
                                     lhal::v2::data::DataSpan{});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(totals));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(totals)->tx, sizeof(tx));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(totals)->rx, size_t{0});
+    ASSERT_TRUE(lhal_test_support::resultCompleted(totals));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(totals)->tx, sizeof(tx));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(totals)->rx, size_t{0});
     EXPECT_FALSE(accessor.transferBusy());
     EXPECT_EQ(lhal::v2::Lovyan_Hal.Services.size(), 0u);
     EXPECT_TRUE(accessor.endAccess().has_value());
@@ -1122,8 +1122,8 @@ TEST(SoftwareIBus, AccessorTransferFailsWhenServiceRunnerIsFull)
     ASSERT_TRUE(accessor.beginAccess().has_value());
     auto started = accessor.transfer(lhal::v2::i2c::TransferDesc{}, lhal::v2::data::ConstDataSpan{tx, sizeof(tx)},
                                      lhal::v2::data::DataSpan{});
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(started));
-    EXPECT_EQ(m5hal_test_support::resultOperation(started), lhal::v2::error::error_t::OUT_OF_RESOURCE);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(started));
+    EXPECT_EQ(lhal_test_support::resultOperation(started), lhal::v2::error::error_t::OUT_OF_RESOURCE);
     EXPECT_FALSE(accessor.transferBusy());
 
     auto ended = accessor.endAccess();
@@ -1164,13 +1164,13 @@ TEST(SoftwareIBus, ConsecutiveAccessorTransfersReturnIndividualTotals)
     auto first_totals =
         accessor.transfer(lhal::v2::i2c::TransferDesc{}, lhal::v2::data::ConstDataSpan{first, sizeof(first)},
                           lhal::v2::data::DataSpan{});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(first_totals));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(first_totals)->tx, sizeof(first));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(first_totals));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(first_totals)->tx, sizeof(first));
     auto second_totals =
         accessor.transfer(lhal::v2::i2c::TransferDesc{}, lhal::v2::data::ConstDataSpan{second, sizeof(second)},
                           lhal::v2::data::DataSpan{});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(second_totals));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(second_totals)->tx, sizeof(second));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(second_totals));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(second_totals)->tx, sizeof(second));
     EXPECT_TRUE(accessor.endAccess().has_value());
     EXPECT_EQ(lhal::v2::Lovyan_Hal.Services.size(), 0u);
     EXPECT_EQ(responder.received(), std::vector<uint8_t>({0x20, 0x21, 0x30}));
@@ -1252,8 +1252,8 @@ TEST(SoftwareIBus, StalledSourceAbortsWithUnderflowAfterStop)
 
     const size_t stops_before = slave.stopCount();
     auto written              = accessor.write(source, 5);
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(written));
-    EXPECT_EQ(m5hal_test_support::resultOperation(written), lhal::v2::error::error_t::BUFFER_UNDERFLOW);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(written));
+    EXPECT_EQ(lhal_test_support::resultOperation(written), lhal::v2::error::error_t::BUFFER_UNDERFLOW);
     // The stall was detected mid-transaction (ADDR|W and the first chunk
     // already clocked out), so the abort must still terminate the open
     // transaction with STOP (§master 側の終端責務) -- the slave observes
@@ -1295,8 +1295,8 @@ TEST(SoftwareIBus, ClosedShortSourceIsANaturalShortWrite)
     // that runs dry is a natural short transfer -- success with the actual
     // sent count, mirroring test_i2c_seam's ShortSourceTruncatesTotals.
     auto written = accessor.write(source, 5);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(written));
-    EXPECT_EQ((*m5hal_test_support::resultValuePointer(written)), sizeof(payload));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(written));
+    EXPECT_EQ((*lhal_test_support::resultValuePointer(written)), sizeof(payload));
     EXPECT_EQ(responder.received(), std::vector<uint8_t>({0x61, 0x62}));
 }
 
@@ -1771,8 +1771,8 @@ TEST(SoftwareIBus, VirtualSlaveBusSoftwareNacksAddressMismatch)
     lhal::v2::i2c::MasterAccessor accessor{bus, acc_cfg};
 
     auto r = accessor.probe();
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(m5hal_test_support::resultOperation(r), lhal::v2::error::error_t::I2C_NO_ACK);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(lhal_test_support::resultOperation(r), lhal::v2::error::error_t::I2C_NO_ACK);
     EXPECT_TRUE(slave.received().empty());
 }
 
@@ -2034,7 +2034,7 @@ TEST(SoftwareI2CMasterSourceSink, WriteSourceSendsBytes)
     lhal::v2::data::MemorySource src{lhal::v2::data::ConstDataSpan{tx_bytes, sizeof(tx_bytes)}};
 
     auto r = accessor.write(src, sizeof(tx_bytes));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));  // result_t<size_t>: this test only needs success.
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));  // result_t<size_t>: this test only needs success.
 
     const std::vector<uint8_t> expected{0x12, 0x34};
     EXPECT_EQ(slave.received(), expected);
@@ -2069,8 +2069,8 @@ TEST(SoftwareI2CMasterSourceSink, ReadSinkReceivesBytes)
     lhal::v2::data::MemorySink sink{lhal::v2::data::DataSpan{rx_buf, sizeof(rx_buf)}};
 
     auto r = accessor.read(sink, sizeof(rx_buf));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(*m5hal_test_support::resultValuePointer(r), size_t{2});
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(*lhal_test_support::resultValuePointer(r), size_t{2});
     EXPECT_EQ(rx_buf[0], 0xDE);
     EXPECT_EQ(rx_buf[1], 0xAD);
 }
@@ -2103,7 +2103,7 @@ TEST(SoftwareI2CMasterSourceSink, WriteRegisterTypedSourceSendsPrefix)
     lhal::v2::data::MemorySource src{lhal::v2::data::ConstDataSpan{payload, sizeof(payload)}};
 
     auto r = accessor.writeRegister(REG, src, sizeof(payload));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));  // result_t<size_t>: this test only needs success.
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));  // result_t<size_t>: this test only needs success.
 
     // Wire carries: register prefix then payload bytes.
     const std::vector<uint8_t> expected{REG, 0xAA, 0xBB};
@@ -2138,7 +2138,7 @@ TEST(SoftwareI2CMasterSourceSink, WriteRegisterLiteralSourceSendsPrefix)
 
     // Signed-literal overload: address width from register_address_bytes (default 0 → 1 byte).
     auto r = accessor.writeRegister(0xA0, src, sizeof(payload));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
 
     const std::vector<uint8_t> expected{0xA0, 0xCC, 0xDD};
     EXPECT_EQ(slave.received(), expected);
@@ -2176,8 +2176,8 @@ TEST(SoftwareI2CMasterSourceSink, ReadRegisterTypedSinkReceivesData)
     lhal::v2::data::MemorySink sink{lhal::v2::data::DataSpan{rx_buf, sizeof(rx_buf)}};
 
     auto r = accessor.readRegister(REG, sink, sizeof(rx_buf));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(*m5hal_test_support::resultValuePointer(r), size_t{2});
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(*lhal_test_support::resultValuePointer(r), size_t{2});
 
     // Responder observes the register address byte in the write phase.
     const std::vector<uint8_t> expected_written{REG};
@@ -2217,8 +2217,8 @@ TEST(SoftwareI2CMasterSourceSink, ReadRegisterLiteralSinkReceivesData)
 
     // Signed-literal overload: address width from register_address_bytes (default 0 → 1 byte).
     auto r = accessor.readRegister(0x20, sink, sizeof(rx_buf));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(*m5hal_test_support::resultValuePointer(r), size_t{2});
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(*lhal_test_support::resultValuePointer(r), size_t{2});
 
     const std::vector<uint8_t> expected_written{0x20};
     EXPECT_EQ(responder.received(), expected_written);
@@ -2254,7 +2254,7 @@ TEST(SoftwareI2CMasterSourceSink, WriteCapsBytesAtLen)
     lhal::v2::data::MemorySource src{lhal::v2::data::ConstDataSpan{tx_bytes, sizeof(tx_bytes)}};
 
     auto r = accessor.write(src, 4);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
 
     // Only the first 4 bytes reach the wire; the remaining 4 are not sent.
     const std::vector<uint8_t> expected{0x00, 0x01, 0x02, 0x03};
@@ -2292,8 +2292,8 @@ TEST(SoftwareI2CMasterSourceSink, ReadCapsBytesAtLen)
     lhal::v2::data::MemorySink sink{lhal::v2::data::DataSpan{rx_buf, sizeof(rx_buf)}};
 
     auto r = accessor.read(sink, 4);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(*m5hal_test_support::resultValuePointer(r), size_t{4});
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(*lhal_test_support::resultValuePointer(r), size_t{4});
 
     // Exactly 4 bytes committed into the backing buffer.
     EXPECT_EQ(sink.written(), size_t{4});
@@ -2365,9 +2365,9 @@ TEST(SoftwareI2CMasterSourceSink, ReadWithShortReserveSinkReceivesAllBytesAcross
     // contiguous bytes remaining before the ring wraps (a "short
     // reserve"), forcing TransferState into a second chunk.
     auto r = accessor.read(ring.sink(), tx_bytes.size());
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r))
-        << "err=" << lhal::v2::error::toString(m5hal_test_support::resultError(r));
-    EXPECT_EQ(*m5hal_test_support::resultValuePointer(r), tx_bytes.size());
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r))
+        << "err=" << lhal::v2::error::toString(lhal_test_support::resultError(r));
+    EXPECT_EQ(*lhal_test_support::resultValuePointer(r), tx_bytes.size());
 
     // Drain the ring and confirm every requested byte arrived, in order,
     // across the (necessarily two) chunks.
@@ -2648,11 +2648,11 @@ TEST(SoftwareIBus, VirtualOpenDrainBusReportsTimeoutWhenSclHeldLow)
     auto begun = accessor.beginAccess();
     ASSERT_TRUE(begun.has_value()) << ::lhal::v2::error::toString(begun.error());
     auto r = accessor.write(lhal::v2::data::ConstDataSpan{});
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(m5hal_test_support::resultError(r), lhal::v2::error::error_t::TIMEOUT_ERROR);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(lhal_test_support::resultError(r), lhal::v2::error::error_t::TIMEOUT_ERROR);
     EXPECT_FALSE(accessor.transferBusy());
     auto ended = accessor.endAccess();
-    EXPECT_EQ(m5hal_test_support::resultError(ended), lhal::v2::error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(ended), lhal::v2::error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(lhal::v2::Lovyan_Hal.Services.size(), 0u);
 }
 
@@ -2679,11 +2679,11 @@ TEST(SoftwareIBus, DefaultStallStillBoundsWireAndStopCleanup)
     auto begun = accessor.beginAccess();
     ASSERT_TRUE(begun.has_value()) << ::lhal::v2::error::toString(begun.error());
     auto r = accessor.write(lhal::v2::data::ConstDataSpan{});
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(m5hal_test_support::resultError(r), lhal::v2::error::error_t::TIMEOUT_ERROR);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(lhal_test_support::resultError(r), lhal::v2::error::error_t::TIMEOUT_ERROR);
     EXPECT_FALSE(accessor.transferBusy());
     auto ended = accessor.endAccess();
-    EXPECT_EQ(m5hal_test_support::resultError(ended), lhal::v2::error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(ended), lhal::v2::error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(lhal::v2::Lovyan_Hal.Services.size(), 0u);
 }
 
@@ -2715,7 +2715,7 @@ TEST(SoftwareIBus, VirtualOpenDrainBusReportsBusErrorWhenSdaHeldLowAtStop)
     EXPECT_EQ(r.value(), 1u);
     EXPECT_EQ(value, 0u);
     auto ended = accessor.endAccess();
-    EXPECT_EQ(m5hal_test_support::resultError(ended), lhal::v2::error::error_t::I2C_BUS_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(ended), lhal::v2::error::error_t::I2C_BUS_ERROR);
     lhal::v2::i2c::MasterAccessor next{bus, acc_cfg};
     const auto blocked = next.beginAccess(lhal::v2::bus::WaitFor::ms(0));
     ASSERT_FALSE(blocked.has_value());
@@ -2939,8 +2939,8 @@ TEST(AccessorAccess, EndAccessWithoutBeginFails)
     lhal::v2::i2c::MasterAccessor accessor{bus, acc_cfg};
 
     auto r = accessor.endAccess();
-    EXPECT_FALSE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(m5hal_test_support::resultOperation(r), lhal::v2::error::error_t::INVALID_STATE);
+    EXPECT_FALSE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(lhal_test_support::resultOperation(r), lhal::v2::error::error_t::INVALID_STATE);
 }
 
 TEST(AccessorAccess, TransfersInsideAccessKeepLockAndReturnPerIoTotals)
@@ -2958,18 +2958,18 @@ TEST(AccessorAccess, TransfersInsideAccessKeepLockAndReturnPerIoTotals)
                                lhal::v2::data::DataSpan{});
     auto r = accessor.transfer(lhal::v2::i2c::TransferDesc{}, lhal::v2::data::ConstDataSpan{},
                                lhal::v2::data::DataSpan{rx, sizeof(rx)});
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(w));
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(r));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(w));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.transfer_count, 2u);
     EXPECT_EQ(bus.lockOwner(), &accessor);
     EXPECT_TRUE(accessor.inAccess());
 
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(w));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(w)->tx, sizeof(tx));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(w)->rx, 0u);
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(r)->tx, 0u);
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(r)->rx, sizeof(rx));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(w));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(w)->tx, sizeof(tx));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(w)->rx, 0u);
+    EXPECT_EQ(lhal_test_support::resultValuePointer(r)->tx, 0u);
+    EXPECT_EQ(lhal_test_support::resultValuePointer(r)->rx, sizeof(rx));
     ASSERT_TRUE(accessor.endAccess().has_value());
     EXPECT_EQ(bus.lockOwner(), nullptr);
 }
@@ -3076,8 +3076,8 @@ TEST(AccessorCoreTransfer, RequiresOpenAccess)
     EXPECT_EQ(bus.lockOwner(), nullptr);
     auto r = accessor.transfer(lhal::v2::i2c::TransferDesc{}, lhal::v2::data::ConstDataSpan{},
                                lhal::v2::data::DataSpan{});
-    EXPECT_FALSE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(m5hal_test_support::resultOperation(r), lhal::v2::error::error_t::INVALID_STATE);
+    EXPECT_FALSE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(lhal_test_support::resultOperation(r), lhal::v2::error::error_t::INVALID_STATE);
     EXPECT_EQ(bus.transfer_count, 0u);
     EXPECT_FALSE(accessor.inAccess());
     EXPECT_EQ(bus.lockOwner(), nullptr);
@@ -3092,7 +3092,7 @@ TEST(AccessorSugar, WriteLocksDuringCallAndReturnsTx)
     const uint8_t tx[] = {0x12, 0x34};
     EXPECT_EQ(bus.lockOwner(), nullptr);
     auto r = accessor.write(lhal::v2::data::ConstDataSpan{tx, sizeof(tx)});
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(r));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.transfer_count, 1u);
     EXPECT_TRUE(bus.last_owner_in_transaction_known);
     EXPECT_TRUE(bus.last_owner_in_transaction);
@@ -3109,8 +3109,8 @@ TEST(AccessorSugar, ReadReturnsItsRxCount)
 
     uint8_t rx[3] = {};
     auto r        = accessor.read(lhal::v2::data::DataSpan{rx, sizeof(rx)});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ((*m5hal_test_support::resultValuePointer(r)), sizeof(rx));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ((*lhal_test_support::resultValuePointer(r)), sizeof(rx));
     EXPECT_EQ(bus.transfer_count, 1u);
     EXPECT_TRUE(bus.last_owner_in_transaction_known);
     EXPECT_TRUE(bus.last_owner_in_transaction);
@@ -3133,8 +3133,8 @@ TEST(AccessorSugar, WriteInsideScopedAccessOnlyLocksOnce)
         const uint8_t tx2[] = {0x34};
         auto r1             = accessor.write(lhal::v2::data::ConstDataSpan{tx1, sizeof(tx1)});
         auto r2             = accessor.write(lhal::v2::data::ConstDataSpan{tx2, sizeof(tx2)});
-        EXPECT_TRUE(m5hal_test_support::resultCompleted(r1));
-        EXPECT_TRUE(m5hal_test_support::resultCompleted(r2));
+        EXPECT_TRUE(lhal_test_support::resultCompleted(r1));
+        EXPECT_TRUE(lhal_test_support::resultCompleted(r2));
         EXPECT_EQ(bus.transfer_count, 2u);
         EXPECT_TRUE(bus.last_owner_in_transaction_known);
         EXPECT_TRUE(bus.last_owner_in_transaction);
@@ -3226,7 +3226,7 @@ TEST(AccessorRegister, WriteRegisterSendsPrefixAndValue)
     static constexpr uint8_t VAL_MODE = 0x27;
 
     auto r = accessor.writeRegister8(REG_CTRL, VAL_MODE);
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(r));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 1);
     EXPECT_EQ(bus.last_desc.prefix[0], REG_CTRL);
     EXPECT_TRUE(bus.last_tx_was_set);
@@ -3307,8 +3307,8 @@ TEST(AccessorRegister, ReadRegisterReturnsSinkContents)
 
     static constexpr uint8_t REG_ID = 0xD0;
     auto r                          = accessor.readRegister8(REG_ID);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ((*m5hal_test_support::resultValuePointer(r)), 0x60);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ((*lhal_test_support::resultValuePointer(r)), 0x60);
     EXPECT_EQ(bus.last_desc.prefix_len, 1);
     EXPECT_EQ(bus.last_desc.prefix[0], REG_ID);
     EXPECT_FALSE(bus.last_tx_was_set);
@@ -3325,7 +3325,7 @@ TEST(AccessorRegister, ReadRegisterSpanFillsSink)
     static constexpr uint8_t REG_DATA = 0xF7;
     uint8_t buf[4]                    = {0, 0, 0, 0};
     auto r                            = accessor.readRegister(REG_DATA, lhal::v2::data::DataSpan{buf, sizeof(buf)});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     for (auto b : buf) {
         EXPECT_EQ(b, 0xAB);
     }
@@ -3342,8 +3342,8 @@ TEST(AccessorRegister, LiteralReadRegisterUsesOneByteByDefault)
     lhal::v2::i2c::MasterAccessor accessor{bus, acc_cfg};
 
     auto r = accessor.readRegister8(0xD0);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ((*m5hal_test_support::resultValuePointer(r)), 0x60);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ((*lhal_test_support::resultValuePointer(r)), 0x60);
     EXPECT_EQ(bus.last_desc.prefix_len, 1);
     EXPECT_EQ(bus.last_desc.prefix[0], 0xD0);
 }
@@ -3357,7 +3357,7 @@ TEST(AccessorRegister, LiteralWriteRegisterUsesConfiguredTwoByteAddress)
     lhal::v2::i2c::MasterAccessor accessor{bus, acc_cfg};
 
     auto r = accessor.writeRegister8(0x1234, VAL_WRITE);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 2);
     EXPECT_EQ(bus.last_desc.prefix[0], 0x12);
     EXPECT_EQ(bus.last_desc.prefix[1], 0x34);
@@ -3372,8 +3372,8 @@ TEST(AccessorRegister, LiteralReadRegisterRejectsValueTooLargeForConfiguredWidth
     lhal::v2::i2c::MasterAccessor accessor{bus, acc_cfg};
 
     auto r = accessor.readRegister8(0x1234);
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ(m5hal_test_support::resultError(r), lhal::v2::error::error_t::INVALID_ARGUMENT);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ(lhal_test_support::resultError(r), lhal::v2::error::error_t::INVALID_ARGUMENT);
 }
 
 // 2-byte register addresses (think large-capacity devices such as
@@ -3390,7 +3390,7 @@ TEST(AccessorRegister, WriteRegisterUsesBigEndianTwoByteAddress)
     static constexpr uint8_t VAL       = 0xAB;
 
     auto r = accessor.writeRegister8(REG_PAGE, VAL);
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(r));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 2);
     EXPECT_EQ(bus.last_desc.prefix[0], 0x12);  // MSB first
     EXPECT_EQ(bus.last_desc.prefix[1], 0x34);
@@ -3408,8 +3408,8 @@ TEST(AccessorRegister, ReadRegisterUsesBigEndianTwoByteAddress)
 
     static constexpr uint16_t REG_PAGE = 0xABCD;
     auto r                             = accessor.readRegister8(REG_PAGE);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
-    EXPECT_EQ((*m5hal_test_support::resultValuePointer(r)), 0x5A);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
+    EXPECT_EQ((*lhal_test_support::resultValuePointer(r)), 0x5A);
     EXPECT_EQ(bus.last_desc.prefix_len, 2);
     EXPECT_EQ(bus.last_desc.prefix[0], 0xAB);  // MSB first
     EXPECT_EQ(bus.last_desc.prefix[1], 0xCD);
@@ -3426,7 +3426,7 @@ TEST(AccessorRegister, ReadRegister16SpanFillsSink)
     static constexpr uint16_t REG_PAGE = 0x0100;
     uint8_t buf[3]                     = {};
     auto r                             = accessor.readRegister(REG_PAGE, lhal::v2::data::DataSpan{buf, sizeof(buf)});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 2);
     EXPECT_EQ(bus.last_desc.prefix[0], 0x01);
     EXPECT_EQ(bus.last_desc.prefix[1], 0x00);
@@ -3442,7 +3442,7 @@ TEST(AccessorProbe, ProbeSendsEmptyTransfer)
     lhal::v2::i2c::MasterAccessor accessor{bus, acc_cfg};
 
     auto r = accessor.probe();
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(r));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 0);
     EXPECT_FALSE(bus.last_tx_was_set);
     EXPECT_FALSE(bus.last_rx_was_set);
@@ -3471,7 +3471,7 @@ TEST(AccessorRaw, WriteRawSendsTxBytes)
 
     const uint8_t payload[] = {0xDE, 0xAD, 0xBE, 0xEF};
     auto r                  = accessor.write(payload, sizeof(payload));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 0);
     EXPECT_TRUE(bus.last_tx_was_set);
     EXPECT_FALSE(bus.last_rx_was_set);
@@ -3490,7 +3490,7 @@ TEST(AccessorRaw, ReadRawFillsBuffer)
 
     uint8_t buf[5] = {0, 0, 0, 0, 0};
     auto r         = accessor.read(buf, sizeof(buf));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 0);
     EXPECT_FALSE(bus.last_tx_was_set);
     EXPECT_TRUE(bus.last_rx_was_set);
@@ -3508,7 +3508,7 @@ TEST(AccessorRaw, WriteRegisterRawSendsPrefixAndValues)
     static constexpr uint8_t REG_DATA = 0xF7;
     const uint8_t payload[]           = {0x10, 0x20, 0x30};
     auto r                            = accessor.writeRegister(REG_DATA, payload, sizeof(payload));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 1);
     EXPECT_EQ(bus.last_desc.prefix[0], REG_DATA);
     ASSERT_EQ(bus.tx_recorded.size(), sizeof(payload));
@@ -3527,7 +3527,7 @@ TEST(AccessorRaw, ReadRegisterRawFillsBuffer)
     static constexpr uint8_t REG_DATA = 0xF7;
     uint8_t buf[6]                    = {};
     auto r                            = accessor.readRegister(REG_DATA, buf, sizeof(buf));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 1);
     EXPECT_EQ(bus.last_desc.prefix[0], REG_DATA);
     for (auto b : buf) {
@@ -3546,7 +3546,7 @@ TEST(AccessorRaw, WriteRegister16RawIsBigEndian)
     static constexpr uint16_t REG_PAGE = 0xABCD;
     const uint8_t payload[]            = {0x11, 0x22};
     auto r                             = accessor.writeRegister(REG_PAGE, payload, sizeof(payload));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 2);
     EXPECT_EQ(bus.last_desc.prefix[0], 0xAB);  // MSB first
     EXPECT_EQ(bus.last_desc.prefix[1], 0xCD);
@@ -3566,7 +3566,7 @@ TEST(AccessorRaw, ReadRegister16RawIsBigEndian)
     static constexpr uint16_t REG_PAGE = 0x0100;
     uint8_t buf[3]                     = {};
     auto r                             = accessor.readRegister(REG_PAGE, buf, sizeof(buf));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(r));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.last_desc.prefix_len, 2);
     EXPECT_EQ(bus.last_desc.prefix[0], 0x01);
     EXPECT_EQ(bus.last_desc.prefix[1], 0x00);
@@ -3733,7 +3733,7 @@ TEST(BusProbe, SendsEmptyTransferWithGivenAddress)
 {
     StubBus bus;
     auto r = bus.probe(0x42, ::lhal::v2::bus::WaitFor::ms(50));
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(r));
+    EXPECT_TRUE(lhal_test_support::resultCompleted(r));
     EXPECT_EQ(bus.transfer_count, 1u);
     EXPECT_EQ(bus.last_desc.prefix_len, 0);
     EXPECT_FALSE(bus.last_tx_was_set);
@@ -3883,9 +3883,9 @@ TEST(I2cBusFacade, DelegatesAccessorTransferToBackend)
     auto transfer =
         dev.transfer(lhal::v2::i2c::TransferDesc{uint8_t{0xAB}},
                      lhal::v2::data::ConstDataSpan{tx_bytes, sizeof(tx_bytes)}, lhal::v2::data::DataSpan{});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(transfer));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(transfer)->tx, sizeof(tx_bytes));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(transfer)->rx, 0u);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(transfer));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(transfer)->tx, sizeof(tx_bytes));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(transfer)->rx, 0u);
     ASSERT_TRUE(dev.endAccess().has_value());
 
     // The slave received prefix + payload -> the wire was driven through the
@@ -4065,8 +4065,8 @@ TEST(QueuedSoftwareI2cSlave, ExactWriteRestartReadFramePersistsAfterEnd)
     uint8_t received[2] = {};
     ASSERT_TRUE(master.beginAccess().has_value());
     auto transfer = master.transfer(v2::i2c::TransferDesc{uint8_t{0x10}}, {}, {received, sizeof(received)});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(transfer))
-        << v2::error::toString(m5hal_test_support::resultError(transfer));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(transfer))
+        << v2::error::toString(lhal_test_support::resultError(transfer));
     EXPECT_EQ(received[0], 0xDE);
     EXPECT_EQ(received[1], 0xAD);
     ASSERT_TRUE(master.endAccess().has_value());
@@ -4090,7 +4090,7 @@ TEST(QueuedSoftwareI2cSlave, ExactWriteRestartReadFramePersistsAfterEnd)
     ASSERT_TRUE(slave.accessor.rxFrames().popFrame().has_value());
 
     auto stopped_probe = master.probe();
-    EXPECT_FALSE(m5hal_test_support::resultCompleted(stopped_probe));
+    EXPECT_FALSE(lhal_test_support::resultCompleted(stopped_probe));
 }
 
 TEST(QueuedSoftwareI2cSlave, FrameOverflowPreservesPrefixAndExactWireLength)
@@ -4120,8 +4120,8 @@ TEST(QueuedSoftwareI2cSlave, FrameOverflowPreservesPrefixAndExactWireLength)
     const uint8_t tail[] = {0xA1, 0xA2};
     ASSERT_TRUE(master.beginAccess().has_value());
     auto transfer = master.transfer(v2::i2c::TransferDesc{uint8_t{0xA0}}, {tail, sizeof(tail)}, {});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(transfer))
-        << v2::error::toString(m5hal_test_support::resultError(transfer));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(transfer))
+        << v2::error::toString(lhal_test_support::resultError(transfer));
     ASSERT_TRUE(master.endAccess().has_value());
     ASSERT_TRUE(slave.accessor.stopListening(lhal::v2::bus::WaitFor::ms(100)).completed());
 
@@ -4163,8 +4163,8 @@ TEST(QueuedSoftwareI2cSlave, ByteRxModeUsesLocalReadWithoutFrameCursor)
     const uint8_t payload[] = {1, 2, 3};
     ASSERT_TRUE(master.beginAccess().has_value());
     auto transfer = master.transfer({}, {payload, sizeof(payload)}, {});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(transfer))
-        << v2::error::toString(m5hal_test_support::resultError(transfer));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(transfer))
+        << v2::error::toString(lhal_test_support::resultError(transfer));
     ASSERT_TRUE(master.endAccess().has_value());
     ASSERT_TRUE(slave.accessor.stopListening(lhal::v2::bus::WaitFor::ms(100)).completed());
     uint8_t drained[3] = {};
@@ -4202,8 +4202,8 @@ TEST(QueuedSoftwareI2cSlave, ReadUnderrunUsesFillAndMarksObservedFrame)
     uint8_t received[2] = {};
     ASSERT_TRUE(master.beginAccess().has_value());
     auto transfer = master.transfer({}, {}, {received, sizeof(received)});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(transfer))
-        << v2::error::toString(m5hal_test_support::resultError(transfer));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(transfer))
+        << v2::error::toString(lhal_test_support::resultError(transfer));
     ASSERT_TRUE(master.endAccess().has_value());
     ASSERT_TRUE(slave.accessor.stopListening(lhal::v2::bus::WaitFor::ms(100)).completed());
     EXPECT_EQ(received[0], 0xFF);
@@ -4241,7 +4241,7 @@ TEST(QueuedSoftwareI2cSlave, TxFrameModeFailsExplicitlyBeforeAcceptance)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

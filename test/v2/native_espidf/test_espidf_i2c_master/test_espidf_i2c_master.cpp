@@ -130,8 +130,8 @@ TEST(EspidfI2cMaster, OmittedStallClampsAndExplicitBoundsRejectBeforeWire)
     EXPECT_EQ(maximum->microseconds(), 53687091u);
 #endif
     auto omitted = h.transfer();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(omitted))
-        << error::toString(m5hal_test_support::resultOperation(omitted));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(omitted))
+        << error::toString(lhal_test_support::resultOperation(omitted));
 #if defined(LHAL_TEST_ESPIDF_I2C_MASTER_GEN5)
     ASSERT_EQ(i2cMaster.stall_settings.size(), 1u);
     EXPECT_EQ(i2cMaster.stall_settings[0], 35000u);
@@ -142,8 +142,8 @@ TEST(EspidfI2cMaster, OmittedStallClampsAndExplicitBoundsRejectBeforeWire)
 #endif
     h.accessor.context().config.stall_limit = *maximum;
     auto equal                              = h.transfer();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(equal))
-        << error::toString(m5hal_test_support::resultOperation(equal));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(equal))
+        << error::toString(lhal_test_support::resultOperation(equal));
 #if defined(LHAL_TEST_ESPIDF_I2C_MASTER_GEN5)
     ASSERT_EQ(i2cMaster.stall_settings.size(), 2u);
     EXPECT_EQ(i2cMaster.stall_settings[1], 53687091u);
@@ -152,8 +152,8 @@ TEST(EspidfI2cMaster, OmittedStallClampsAndExplicitBoundsRejectBeforeWire)
     EXPECT_EQ(i2cMaster.stall_settings[1], 31u);
     h.accessor.context().config.stall_limit.reset();
     auto default_again = h.transfer();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(default_again))
-        << m5hal_test_support::resultDescription(default_again);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(default_again))
+        << lhal_test_support::resultDescription(default_again);
     EXPECT_EQ(i2cMaster.stall_register, 21u);
 #endif
     const auto calls = i2cMaster.waits.size();
@@ -161,7 +161,7 @@ TEST(EspidfI2cMaster, OmittedStallClampsAndExplicitBoundsRejectBeforeWire)
          {bus::WaitFor::us(0), bus::WaitFor::us(maximum->microseconds() + 1), bus::WaitFor::us(UINT64_MAX)}) {
         h.accessor.context().config.stall_limit = requested;
         auto rejected                           = h.transfer();
-        EXPECT_EQ(m5hal_test_support::resultOperation(rejected), error::error_t::UNSUPPORTED);
+        EXPECT_EQ(lhal_test_support::resultOperation(rejected), error::error_t::UNSUPPORTED);
         EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::NotRun);
         EXPECT_EQ(i2cMaster.waits.size(), calls);
     }
@@ -175,7 +175,7 @@ TEST(EspidfI2cMaster, IndependentProbeIgnoresTheAccessStallLimit)
     ASSERT_TRUE(maximum.has_value()) << error::toString(maximum.error());
     h.accessor.context().config.stall_limit = *maximum;
     auto configured                         = h.transfer();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(configured)) << m5hal_test_support::resultDescription(configured);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(configured)) << lhal_test_support::resultDescription(configured);
     ASSERT_EQ(i2cMaster.stall_settings.size(), 2u);
     EXPECT_EQ(i2cMaster.stall_settings.back(), 31u);
 #endif
@@ -187,7 +187,7 @@ TEST(EspidfI2cMaster, IndependentProbeIgnoresTheAccessStallLimit)
     EXPECT_EQ(i2cMaster.stall_settings.back(), 21u);
     h.accessor.context().config.stall_limit.reset();
     auto omitted = h.transfer();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(omitted)) << m5hal_test_support::resultDescription(omitted);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(omitted)) << lhal_test_support::resultDescription(omitted);
     EXPECT_EQ(i2cMaster.stall_settings.size(), 3u);
     EXPECT_EQ(i2cMaster.stall_register, 21u);
 #elif defined(LHAL_TEST_ESPIDF_I2C_MASTER_GEN5)
@@ -204,8 +204,8 @@ TEST(EspidfI2cMaster, StopSeparatedReadUsesBackendCompletionPolicy)
         if (i2cMaster.waits.size() == 1) h.accessor.context().runtime.started_us -= 500000;
     };
     auto result = h.transfer(true);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(result))
-        << error::toString(m5hal_test_support::resultOperation(result));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(result))
+        << error::toString(lhal_test_support::resultOperation(result));
     ASSERT_EQ(i2cMaster.waits.size(), 2u);
 #if defined(LHAL_TEST_ESPIDF_I2C_MASTER_GEN4)
     EXPECT_EQ(i2cMaster.waits[0], portMAX_DELAY);
@@ -233,7 +233,7 @@ TEST(EspidfI2cMaster, ExpiredBeforeFirstPhaseNeverCallsVendor)
     h.accessor.context().runtime.budget = bus::WaitFor::ms(100);
     h.accessor.context().runtime.started_us -= 1000000;
     auto result = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::NotRun);
     EXPECT_TRUE(i2cMaster.waits.empty());
 }
@@ -250,7 +250,7 @@ TEST(EspidfI2cMaster, SdkCompletionWatchdogReportsIoError)
         lhal::v2::runtime::delayMs(static_cast<uint32_t>(i2cMaster.waits.back()));
     };
     auto result = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(result), error::error_t::IO_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(result), error::error_t::IO_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Released);
 }
 
@@ -260,13 +260,13 @@ TEST(EspidfI2cMaster, FailedResetIsStuckWithSeparateEndingError)
     i2cMaster.wire_error  = ESP_ERR_TIMEOUT;
     i2cMaster.reset_error = ESP_ERR_INVALID_STATE;
     auto result           = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Stuck);
     EXPECT_EQ(h.accessor.context().runtime.ending_error, error::error_t::INVALID_STATE);
     EXPECT_EQ(h.accessor.context().runtime.stage, bus::TransferStage::Recover);
     auto ended = h.accessor.endAccess();
     EXPECT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::INVALID_STATE);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::INVALID_STATE);
     const auto wires = i2cMaster.waits.size();
     auto blocked     = h.accessor.beginAccess(bus::WaitFor::ms(1000));
     ASSERT_FALSE(blocked.has_value());
@@ -291,7 +291,7 @@ TEST(EspidfI2cMaster, FailedRebuildIsStuckAndExhaustedRecoveryDoesNotWaitPastInt
         i2cMaster.new_bus_error = ESP_ERR_NO_MEM;
     };
     auto result = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Stuck);
     EXPECT_EQ(h.accessor.context().runtime.ending_error, error::error_t::OUT_OF_RESOURCE);
     i2cMaster.wire_hook             = {};
@@ -320,7 +320,7 @@ TEST(EspidfI2cMaster, ExhaustedRecoveryWithLowLinesIsStuck)
         lhal_hostharness::i2cLineLevel = 0;
     };
     auto result = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(result), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Stuck);
     EXPECT_EQ(h.accessor.context().runtime.ending_error, error::error_t::TIMEOUT_ERROR);
 }
@@ -352,7 +352,7 @@ struct BorrowFixture {
     }
     ~BorrowFixture()
     {
-        m5hal_test_support::closeDomainBuses(local.ownerDomainId());
+        lhal_test_support::closeDomainBuses(local.ownerDomainId());
     }
     size_t occupied() const
     {
@@ -439,7 +439,7 @@ TEST(EspidfI2cNative, BorrowedHandleWithoutPinsIsKeyedByTheHandle)
     InspectableAccessor accessor{acquired.value(), access};
     const uint8_t byte = 0;
     auto written       = accessor.write(data::ConstDataSpan{&byte, 1});
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(written)) << m5hal_test_support::resultDescription(written);
+    EXPECT_TRUE(lhal_test_support::resultCompleted(written)) << lhal_test_support::resultDescription(written);
 }
 
 // A borrowed bus may be asynchronous (trans_queue_depth > 0) behind the
@@ -460,7 +460,7 @@ TEST(EspidfI2cNative, BorrowedTransferWaitsForQueuedCompletion)
     const uint8_t byte = 0;
     i2cMaster.calls.clear();
     auto written = accessor.write(data::ConstDataSpan{&byte, 1});
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(written)) << m5hal_test_support::resultDescription(written);
+    EXPECT_TRUE(lhal_test_support::resultCompleted(written)) << lhal_test_support::resultDescription(written);
     ASSERT_EQ(i2cMaster.calls.size(), 2u);
     EXPECT_EQ(i2cMaster.calls[0], "write");
     EXPECT_EQ(i2cMaster.calls[1], "wait_all_done");
@@ -472,8 +472,8 @@ TEST(EspidfI2cNative, BorrowedTransferWaitsForQueuedCompletion)
     i2cMaster.wait_all_done_error = ESP_ERR_TIMEOUT;
     ASSERT_TRUE(accessor.beginAccess(bus::WaitFor::ms(1000)).has_value());
     auto timed_out = accessor.write(data::ConstDataSpan{&byte, 1});
-    EXPECT_FALSE(m5hal_test_support::resultCompleted(timed_out));
-    EXPECT_EQ(m5hal_test_support::resultOperation(timed_out), error::error_t::TIMEOUT_ERROR);
+    EXPECT_FALSE(lhal_test_support::resultCompleted(timed_out));
+    EXPECT_EQ(lhal_test_support::resultOperation(timed_out), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(accessor.context().runtime.ending, bus::EndState::Released);
     ASSERT_GE(i2cMaster.calls.size(), 3u);
     EXPECT_EQ(i2cMaster.calls[0], "write");
@@ -485,8 +485,8 @@ TEST(EspidfI2cNative, BorrowedTransferWaitsForQueuedCompletion)
     i2cMaster.reset_error = ESP_ERR_INVALID_STATE;
     ASSERT_TRUE(accessor.beginAccess(bus::WaitFor::ms(1000)).has_value());
     auto stuck = accessor.write(data::ConstDataSpan{&byte, 1});
-    EXPECT_FALSE(m5hal_test_support::resultCompleted(stuck));
-    EXPECT_EQ(m5hal_test_support::resultOperation(stuck), error::error_t::TIMEOUT_ERROR);
+    EXPECT_FALSE(lhal_test_support::resultCompleted(stuck));
+    EXPECT_EQ(lhal_test_support::resultOperation(stuck), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(accessor.context().runtime.ending, bus::EndState::Stuck);
     EXPECT_EQ(accessor.context().runtime.ending_error, error::error_t::INVALID_STATE);
     EXPECT_EQ(accessor.context().runtime.stage, bus::TransferStage::Recover);
@@ -496,7 +496,7 @@ TEST(EspidfI2cNative, BorrowedTransferWaitsForQueuedCompletion)
     EXPECT_EQ(i2cMaster.calls[2], "reset");
     auto ended = accessor.endAccess();
     EXPECT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::INVALID_STATE);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::INVALID_STATE);
 }
 
 TEST(EspidfI2cNative, PartialWiringAndNullHandleAreRejected)
@@ -536,7 +536,7 @@ TEST(EspidfI2cNative, BackendWithoutALocalDomainIsUnsupported)
 {
     ::i2c_master_bus_t sdk_bus;
     i2c::NativeMasterBus lent{&sdk_bus};
-    m5hal_test_support::NoLocalDomainBackend remote_like;
+    lhal_test_support::NoLocalDomainBackend remote_like;
     auto acquired = i2c::NativeProvider<native::Borrowed<i2c::NativeMasterBus>>::acquire(remote_like, wiring(22, 21),
                                                                                          native::borrowed(lent));
     EXPECT_EQ(errorOf(acquired), error::error_t::UNSUPPORTED);
@@ -549,9 +549,9 @@ TEST(EspidfI2cNative, BackendWithoutALocalDomainIsUnsupported)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }
 
@@ -568,7 +568,7 @@ TEST(EspidfI2cMasterWait, DriverRecoveryPreservesAccessorAcquisitionWait)
     ASSERT_TRUE(begun.has_value()) << error::toString(begun.error());
     i2cMaster.wire_error = ESP_ERR_TIMEOUT;
     auto transferred     = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(transferred), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(transferred), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Released);
     EXPECT_EQ(h.accessor.getConfig().lock_wait.microseconds(), 23000u);
 }
@@ -638,13 +638,13 @@ TEST(EspidfI2cMaster, NonRecoverableErrorVerifiesLinesAndNeverLeavesUnknown)
     lhal_hostharness::i2cLineLevel = 1;
     i2cMaster.wire_error            = ESP_ERR_NO_MEM;
     auto result                     = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(result), error::error_t::OUT_OF_RESOURCE);
+    EXPECT_EQ(lhal_test_support::resultOperation(result), error::error_t::OUT_OF_RESOURCE);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Released);
 
     lhal_hostharness::i2cLineLevel = 0;
     i2cMaster.wire_error            = ESP_ERR_NO_MEM;
     auto stuck                      = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(stuck), error::error_t::OUT_OF_RESOURCE);
+    EXPECT_EQ(lhal_test_support::resultOperation(stuck), error::error_t::OUT_OF_RESOURCE);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Stuck);
     EXPECT_EQ(h.accessor.context().runtime.ending_error, error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.stage, bus::TransferStage::Recover);
@@ -657,20 +657,20 @@ TEST(EspidfI2cMaster, Gen4FaultVerifiesLinesAndRecoversOnNextAccess)
     lhal_hostharness::i2cLineLevel = 1;
     i2cMaster.wire_error            = ESP_FAIL;
     auto nack                       = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(nack), error::error_t::I2C_NO_ACK);
+    EXPECT_EQ(lhal_test_support::resultOperation(nack), error::error_t::I2C_NO_ACK);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Released);
 
     lhal_hostharness::i2cLineLevel = 0;
     i2cMaster.wire_error            = ESP_FAIL;
     auto stuck                      = h.transfer();
-    EXPECT_EQ(m5hal_test_support::resultOperation(stuck), error::error_t::I2C_NO_ACK);
+    EXPECT_EQ(lhal_test_support::resultOperation(stuck), error::error_t::I2C_NO_ACK);
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Stuck);
     EXPECT_EQ(h.accessor.context().runtime.ending_error, error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(h.accessor.context().runtime.stage, bus::TransferStage::Recover);
 
     auto ended = h.accessor.endAccess();
     EXPECT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::TIMEOUT_ERROR);
 
     auto blocked = h.accessor.beginAccess(bus::WaitFor::ms(1000));
     ASSERT_FALSE(blocked.has_value());
@@ -681,7 +681,7 @@ TEST(EspidfI2cMaster, Gen4FaultVerifiesLinesAndRecoversOnNextAccess)
     auto recovered                  = h.accessor.beginAccess(bus::WaitFor::ms(1000));
     ASSERT_TRUE(recovered.has_value()) << error::toString(recovered.error());
     auto ok = h.transfer();
-    EXPECT_TRUE(ok.has_value()) << error::toString(m5hal_test_support::resultOperation(ok));
+    EXPECT_TRUE(ok.has_value()) << error::toString(lhal_test_support::resultOperation(ok));
     EXPECT_EQ(h.accessor.context().runtime.ending, bus::EndState::Released);
 }
 #endif

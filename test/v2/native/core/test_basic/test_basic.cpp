@@ -11,8 +11,8 @@ namespace {
 #define EXPECT_SERVICE_OK(expression)                                                            \
     do {                                                                                         \
         const auto result_ = (expression);                                                       \
-        EXPECT_TRUE(m5hal_test_support::resultCompleted(result_))                                \
-            << "err=" << lhal::v2::error::toString(m5hal_test_support::resultError(result_)); \
+        EXPECT_TRUE(lhal_test_support::resultCompleted(result_))                                \
+            << "err=" << lhal::v2::error::toString(lhal_test_support::resultError(result_)); \
     } while (false)
 
 #define EXPECT_SERVICE_RUN(expression, expected_progress)                                            \
@@ -237,6 +237,6 @@ TEST(HalCore, OwnsGlobalServiceRunner)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }

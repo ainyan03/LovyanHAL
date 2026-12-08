@@ -71,7 +71,7 @@ void checkUsbCloseDrain(esp_err_t& drain_error, error::error_t expected)
     drain_error = ESP_ERR_TIMEOUT;
     auto ended  = tx.endAccess();
     drain_error = ESP_OK;
-    EXPECT_EQ(m5hal_test_support::resultOperation(ended), expected) << m5hal_test_support::resultDescription(ended);
+    EXPECT_EQ(lhal_test_support::resultOperation(ended), expected) << lhal_test_support::resultDescription(ended);
 }
 TEST(UsbUartEnding, JtagCloseDoesNotInvokeDrain)
 {
@@ -275,7 +275,7 @@ using lhal_hostharness::uartInstalled;
 
 struct PortFixture {
     lhal::v2::ResourceDomain domain;
-    m5hal_test_support::LocallyBoundDomain bound{domain};
+    lhal_test_support::LocallyBoundDomain bound{domain};
     bus::LocalBackend local{domain};
     uart::BusView view{&local};
 
@@ -286,7 +286,7 @@ struct PortFixture {
     }
     ~PortFixture()
     {
-        m5hal_test_support::closeDomainBuses(local.ownerDomainId());
+        lhal_test_support::closeDomainBuses(local.ownerDomainId());
         lhal_hostharness::uartInstallStatus = ESP_OK;
     }
     size_t occupied() const
@@ -331,7 +331,7 @@ TEST(EspidfUartPort, ManagedPortInstallsTheDriverOnTheNamedController)
     ASSERT_TRUE(acquired.has_value()) << error::toString(acquired.error());
     EXPECT_TRUE(uartInstalled[UART_NUM_1]);
     EXPECT_FALSE(uartInstalled[UART_NUM_0]);
-    uart::IBus* facade = m5hal_test_support::peekBus(acquired.value());
+    uart::IBus* facade = lhal_test_support::peekBus(acquired.value());
     ASSERT_NE(facade, nullptr);
     EXPECT_EQ(facade->controllerId(), static_cast<int8_t>(UART_NUM_1));
     EXPECT_TRUE(f.portIdentityHeld(UART_NUM_1));
@@ -461,7 +461,7 @@ bus::NativeIdentity portZeroIdentity(const uart::IBusConfig& cfg)
 struct PortablePortFixture {
     bus::LocalPortableProvider<uart::BusTraits> espidf{&uart::makePortableBackend_espidf, &portZeroIdentity};
     lhal::v2::ResourceDomain domain;
-    m5hal_test_support::LocallyBoundDomain bound{domain};
+    lhal_test_support::LocallyBoundDomain bound{domain};
     bus::LocalBackend local{domain};
     uart::BusView view{&local};
 
@@ -473,7 +473,7 @@ struct PortablePortFixture {
     }
     ~PortablePortFixture()
     {
-        m5hal_test_support::closeDomainBuses(local.ownerDomainId());
+        lhal_test_support::closeDomainBuses(local.ownerDomainId());
     }
     size_t occupied() const
     {
@@ -490,7 +490,7 @@ TEST(EspidfUartPort, PortZeroBelongsToOneBusWhicheverPathComesFirst)
     auto portable = f.view.acquire(uartWiring(1, 3));
     ASSERT_TRUE(portable.has_value()) << error::toString(portable.error());
     EXPECT_TRUE(uartInstalled[UART_NUM_0]);
-    EXPECT_EQ(m5hal_test_support::peekBus(portable.value())->controllerId(), static_cast<int8_t>(UART_NUM_0));
+    EXPECT_EQ(lhal_test_support::peekBus(portable.value())->controllerId(), static_cast<int8_t>(UART_NUM_0));
     EXPECT_EQ(uartInstallCalls, 1u);
 
     // The port policy on UART0: other pins, no pins, the same pins.
@@ -546,7 +546,7 @@ TEST(EspidfUartPort, PinBelowMinusOneIsRejectedBeforeTheDriver)
 TEST(EspidfUartPort, BackendWithoutALocalDomainIsUnsupported)
 {
     uartInstallCalls = 0;
-    m5hal_test_support::NoLocalDomainBackend remote_like;
+    lhal_test_support::NoLocalDomainBackend remote_like;
     auto acquired = uart::NativeProvider<native::Managed<uart::NativePort>>::acquire(
         remote_like, uartWiring(17, 16), native::managed(uart::NativePort{UART_NUM_1}));
     EXPECT_EQ(errorOf(acquired), error::error_t::UNSUPPORTED);
@@ -558,8 +558,8 @@ TEST(EspidfUartPort, BackendWithoutALocalDomainIsUnsupported)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

@@ -163,8 +163,8 @@ TEST(UartBusView, UnsetPinRemainsPartOfIdentity)
     cfg.pin_rx = 5;
     auto r     = hal.UART.acquire(cfg);
     ASSERT_TRUE(r.has_value()) << "err=" << v2::error::toString(r.error());
-    EXPECT_EQ(m5hal_test_support::peekBus(r.value())->getConfig().pin_tx, -1);
-    EXPECT_EQ(m5hal_test_support::peekBus(r.value())->getConfig().pin_rx, 5);
+    EXPECT_EQ(lhal_test_support::peekBus(r.value())->getConfig().pin_tx, -1);
+    EXPECT_EQ(lhal_test_support::peekBus(r.value())->getConfig().pin_rx, 5);
 }
 
 TEST(UartBusView, StaticPolicyCommitIsNoop)
@@ -238,7 +238,7 @@ TEST(UartBusViewHandle, AccessorBuiltFromTheAcquireTemporaryReachesTheBus)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
     return RUN_ALL_TESTS();
 }

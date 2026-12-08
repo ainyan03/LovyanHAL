@@ -16,7 +16,7 @@
 
 namespace {
 
-TEST(M5HalDiag, MacroCompilesToANoOpInTheDefaultBuild)
+TEST(LhalDiag, MacroCompilesToANoOpInTheDefaultBuild)
 {
     // LHAL_CONFIG_DIAG is 0 in this build (no -D override): the macro
     // must accept a printf-style call, but a disabled call site does NOT
@@ -45,7 +45,7 @@ void captureSink(const char* file, int line, const char* func, const char* fmt, 
     g_captured->message = buf;
 }
 
-TEST(M5HalDiag, SetSinkReceivesFileLineFuncAndFormattedArgs)
+TEST(LhalDiag, SetSinkReceivesFileLineFuncAndFormattedArgs)
 {
     CapturedEvent captured;
     g_captured = &captured;
@@ -73,6 +73,6 @@ TEST(M5HalDiag, SetSinkReceivesFileLineFuncAndFormattedArgs)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }

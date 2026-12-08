@@ -250,7 +250,7 @@ TEST(SoftwareSpiWireOrder, PhaseSpecificDcOverridesLegacyLevel)
     auto result = dev.transfer(desc, v2::data::ConstDataSpan{&tx, 1}, v2::data::DataSpan{});
     ASSERT_TRUE(result.has_value()) << "err=" << v2::error::toString(result.error());
     auto ended = dev.endAccess();
-    ASSERT_TRUE(ended.has_value()) << "err=" << v2::error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_TRUE(ended.has_value()) << "err=" << v2::error::toString(lhal_test_support::resultOperation(ended));
 
     std::vector<bool> dc_levels;
     for (const auto& event : log) {
@@ -297,7 +297,7 @@ TEST(SoftwareSpiWireOrder, DcLevelStateIsPerBusWithoutCapacityLimit)
         auto begun = accessor.beginAccess(::lhal::v2::bus::WaitFor::ms(0));
         ASSERT_TRUE(begun.has_value()) << "err=" << v2::error::toString(begun.error());
         auto ended = accessor.endAccess();
-        ASSERT_TRUE(ended.has_value()) << "err=" << v2::error::toString(m5hal_test_support::resultOperation(ended));
+        ASSERT_TRUE(ended.has_value()) << "err=" << v2::error::toString(lhal_test_support::resultOperation(ended));
         EXPECT_EQ(dcWriteCount(log), 0u) << "init already established D/C High for every bus instance";
     }
 
@@ -312,7 +312,7 @@ TEST(SoftwareSpiWireOrder, DcLevelStateIsPerBusWithoutCapacityLimit)
     ASSERT_TRUE(sent.has_value()) << "err=" << v2::error::toString(sent.error());
     auto first_closed = first.endAccess();
     ASSERT_TRUE(first_closed.has_value())
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(first_closed));
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(first_closed));
 
     log.clear();
     v2::spi::MasterAccessor second{buses[1], mcfg};
@@ -321,7 +321,7 @@ TEST(SoftwareSpiWireOrder, DcLevelStateIsPerBusWithoutCapacityLimit)
     EXPECT_EQ(dcWriteCount(log), 0u) << "one bus's Low state must not change another bus's High state";
     auto second_ended = second.endAccess();
     ASSERT_TRUE(second_ended.has_value())
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(second_ended));
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(second_ended));
 
     log.clear();
     auto first_begun = first.beginAccess(::lhal::v2::bus::WaitFor::ms(0));
@@ -329,7 +329,7 @@ TEST(SoftwareSpiWireOrder, DcLevelStateIsPerBusWithoutCapacityLimit)
     EXPECT_EQ(dcWriteCount(log), 1u) << "the bus that ended Low must restore D/C High";
     auto first_ended = first.endAccess();
     ASSERT_TRUE(first_ended.has_value()) << "err="
-                                         << v2::error::toString(m5hal_test_support::resultOperation(first_ended));
+                                         << v2::error::toString(lhal_test_support::resultOperation(first_ended));
 
     for (auto& bus : buses) {
         auto closed = bus.close();
@@ -344,7 +344,7 @@ TEST(SoftwareSpiWireOrder, DcLevelStateIsPerBusWithoutCapacityLimit)
     EXPECT_EQ(dcWriteCount(log), 0u) << "reinit must establish a fresh D/C High state";
     auto reinit_ended = reinit_accessor.endAccess();
     ASSERT_TRUE(reinit_ended.has_value())
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(reinit_ended));
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(reinit_ended));
     auto reclosed = buses[0].close();
     ASSERT_TRUE(reclosed.has_value()) << "err=" << v2::error::toString(reclosed.error());
 
@@ -383,7 +383,7 @@ TEST(SoftwareSpiWireOrder, ReusedBusAddressStartsWithFreshDcState)
     ASSERT_TRUE(lowered.has_value()) << "err=" << v2::error::toString(lowered.error());
     auto first_closed = first_device.endAccess();
     ASSERT_TRUE(first_closed.has_value())
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(first_closed));
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(first_closed));
     first->~SoftwareBus();
 
     auto* second = new (storage) SoftwareBus();
@@ -395,7 +395,7 @@ TEST(SoftwareSpiWireOrder, ReusedBusAddressStartsWithFreshDcState)
     ASSERT_TRUE(begun.has_value()) << "err=" << v2::error::toString(begun.error());
     EXPECT_EQ(dcWriteCount(log), 0u) << "new instance must use its initialized High state, not address history";
     auto ended = second_device.endAccess();
-    ASSERT_TRUE(ended.has_value()) << "err=" << v2::error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_TRUE(ended.has_value()) << "err=" << v2::error::toString(lhal_test_support::resultOperation(ended));
     second->~SoftwareBus();
 
     auto removed = v2::Lovyan_Hal.Gpio.removeGPIO(kSlot);
@@ -407,7 +407,7 @@ TEST(SoftwareSpiWireOrder, ReusedBusAddressStartsWithFreshDcState)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

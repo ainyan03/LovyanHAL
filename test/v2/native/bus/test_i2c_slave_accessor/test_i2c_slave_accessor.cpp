@@ -19,8 +19,8 @@ using namespace lhal::v2;
 #define ASSERT_OK(expression)                                                   \
     do {                                                                        \
         auto result = (expression);                                             \
-        if (!m5hal_test_support::resultCompleted(result)) {                     \
-            FAIL() << error::toString(m5hal_test_support::resultError(result)); \
+        if (!lhal_test_support::resultCompleted(result)) {                     \
+            FAIL() << error::toString(lhal_test_support::resultError(result)); \
         }                                                                       \
     } while (false)
 
@@ -604,7 +604,7 @@ TEST(I2cSlaveAccessor, ExplicitClearIsInactiveOnlyAndKeepsRingsAligned)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }
 

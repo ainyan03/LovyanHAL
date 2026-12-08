@@ -61,8 +61,8 @@ using namespace slave;
 #define ASSERT_OK(expression)                                                         \
     do {                                                                              \
         auto queue_result = (expression);                                             \
-        if (!m5hal_test_support::resultCompleted(queue_result)) {                     \
-            FAIL() << error::toString(m5hal_test_support::resultError(queue_result)); \
+        if (!lhal_test_support::resultCompleted(queue_result)) {                     \
+            FAIL() << error::toString(lhal_test_support::resultError(queue_result)); \
         }                                                                             \
     } while (false)
 
@@ -938,6 +938,6 @@ TEST(SlaveQueueContract, WritableNeverOverestimatesAcrossCommit)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }

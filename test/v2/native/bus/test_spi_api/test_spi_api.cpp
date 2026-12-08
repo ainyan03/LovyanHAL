@@ -242,7 +242,7 @@ TEST(SPICheckedFacade, RejectsOldGenerationAndStillRecoversTheSlotAndLock)
     EXPECT_EQ(stale.error(), error::error_t::INVALID_STATE);
     auto ended = accessor.endAccess();
     ASSERT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultOperation(ended), error::error_t::INVALID_STATE);
+    EXPECT_EQ(lhal_test_support::resultOperation(ended), error::error_t::INVALID_STATE);
 
     EXPECT_FALSE(accessor.inAccess());
 
@@ -268,7 +268,7 @@ TEST(SPICheckedFacade, BeginAndEndFailuresDoNotLeaveReusableFalseAuthority)
     auto failed_end        = accessor.endAccess();
     ASSERT_FALSE(failed_end.has_value());
     EXPECT_FALSE(failed_end.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(failed_end), error::error_t::IO_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(failed_end), error::error_t::IO_ERROR);
     EXPECT_FALSE(accessor.inAccess());
 
     bus.fail_end_operation = false;
@@ -1096,8 +1096,8 @@ TEST(IBus, DefaultTransferReturnsUnsupported)
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), error::error_t::UNSUPPORTED);
     auto ended = accessor.endAccess();
-    ASSERT_EQ(m5hal_test_support::resultOperation(ended), error::error_t::OK)
-        << "err=" << error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_EQ(lhal_test_support::resultOperation(ended), error::error_t::OK)
+        << "err=" << error::toString(lhal_test_support::resultOperation(ended));
 }
 
 // ---- ScopedAccess (operation + CS scope RAII) ---------------------------
@@ -1143,7 +1143,7 @@ TEST(ScopedAccess, FinishReportsPhysicalEndFailureAndClosesAccess)
 
     auto finished = scope.finish();
     ASSERT_FALSE(finished.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(finished), error::error_t::IO_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(finished), error::error_t::IO_ERROR);
     EXPECT_FALSE(scope.has_value());
     EXPECT_EQ(scope.error(), error::error_t::OK);
     EXPECT_FALSE(dev.inAccess());
@@ -1311,7 +1311,7 @@ TEST(SoftwareIBus, UnimplementedDataModesAreRejected)
             accessor.transfer(spi::TransferDesc{}, data::ConstDataSpan{tx, sizeof(tx)}, data::DataSpan{rx, sizeof(rx)});
         auto end = accessor.endAccess();
         ASSERT_TRUE(result.has_value()) << "err=" << error::toString(result.error());
-        ASSERT_TRUE(end.has_value()) << "err=" << error::toString(m5hal_test_support::resultOperation(end));
+        ASSERT_TRUE(end.has_value()) << "err=" << error::toString(lhal_test_support::resultOperation(end));
         EXPECT_EQ(rx[0], 0xFF);
     }
 
@@ -1863,7 +1863,7 @@ TEST(SoftwareIBus, MultipleBusesCompleteIndependently)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

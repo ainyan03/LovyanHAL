@@ -218,8 +218,8 @@ TEST(ResourceDomain, IndependentHalUsesItsOwnGpioServicesAndRegistry)
     ASSERT_TRUE(first_bus.has_value());
     ASSERT_TRUE(second_bus.has_value());
     EXPECT_NE(first_bus.value(), second_bus.value());
-    EXPECT_EQ(m5hal_test_support::peekBus(first_bus.value())->localResourceContext().gpio, &first.Gpio);
-    EXPECT_EQ(m5hal_test_support::peekBus(second_bus.value())->localResourceContext().gpio, &second.Gpio);
+    EXPECT_EQ(lhal_test_support::peekBus(first_bus.value())->localResourceContext().gpio, &first.Gpio);
+    EXPECT_EQ(lhal_test_support::peekBus(second_bus.value())->localResourceContext().gpio, &second.Gpio);
     EXPECT_TRUE(first_bus.value().probe(0x42, ::lhal::v2::bus::WaitFor::ms(50)).has_value());
     EXPECT_FALSE(second_bus.value().probe(0x42, ::lhal::v2::bus::WaitFor::ms(50)).has_value());
 }
@@ -242,12 +242,12 @@ TEST(ResourceDomain, OpenBusCoOwnsStateAfterFacadeAndHalDestructionUntilClosed)
         bus                 = acquired.value();
         owner               = domain.ownerDomainId();
         gpio                = &hal.Gpio;
-        connection_lifetime = m5hal_test_support::peekBus(bus)->localResourceContext().lifetime;
+        connection_lifetime = lhal_test_support::peekBus(bus)->localResourceContext().lifetime;
     }
 
     // The registry keeps the bus open after the facade and Hal are gone, and
     // the bus keeps the domain state alive.
-    auto* live = m5hal_test_support::peekBus(bus);
+    auto* live = lhal_test_support::peekBus(bus);
     ASSERT_NE(live, nullptr);
     EXPECT_TRUE(live->localResourceContext().valid());
     EXPECT_EQ(live->localResourceContext().gpio, gpio);
@@ -263,8 +263,8 @@ TEST(ResourceDomain, OpenBusCoOwnsStateAfterFacadeAndHalDestructionUntilClosed)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

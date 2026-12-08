@@ -452,8 +452,8 @@ TEST(BusDirectClose, ActiveAccessReturnsBusyWithoutBackendTeardownThenCanClose)
     EXPECT_EQ(closes, 0);
 
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended))
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended))
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(ended));
     auto closed = bus.close();
     ASSERT_TRUE(closed.has_value()) << "err=" << v2::error::toString(closed.error());
     EXPECT_EQ(closes, 1);
@@ -476,11 +476,11 @@ TEST(BusDirectClose, UartBothChannelAccessesFormCloseBarrier)
     EXPECT_EQ(bus.close_calls, 0);
 
     auto tx_ended = tx.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(tx_ended))
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(tx_ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(tx_ended))
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(tx_ended));
     auto rx_ended = rx.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(rx_ended))
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(rx_ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(rx_ended))
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(rx_ended));
     auto closed = bus.close();
     ASSERT_TRUE(closed.has_value()) << "err=" << v2::error::toString(closed.error());
     EXPECT_EQ(bus.close_calls, 1);
@@ -507,11 +507,11 @@ TEST(BusDirectClose, I2sBothChannelAccessesFormCloseBarrier)
     EXPECT_EQ(bus.close_calls, 0);
 
     auto tx_ended = tx.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(tx_ended))
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(tx_ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(tx_ended))
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(tx_ended));
     auto rx_ended = rx.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(rx_ended))
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(rx_ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(rx_ended))
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(rx_ended));
     auto closed = bus.close();
     ASSERT_TRUE(closed.has_value()) << "err=" << v2::error::toString(closed.error());
     EXPECT_EQ(bus.close_calls, 1);
@@ -537,7 +537,7 @@ TEST(BusViewClose, ClosesTheBusAndAllowsReacquire)
     auto closed = view.close(bus.value());
     ASSERT_TRUE(closed.has_value()) << "err=" << v2::error::toString(closed.error());
     EXPECT_EQ(backend.liveCount(), 0u);
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value()), nullptr);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value()), nullptr);
     // Every copy of the handle now names a closed bus.
     auto again = view.close(bus.value());
     ASSERT_FALSE(again.has_value());
@@ -562,7 +562,7 @@ TEST(BusViewClose, RegistryOwnedBusRejectsDirectCloseAndClosesThroughView)
 
     auto bus = view.acquire(cfg);
     ASSERT_TRUE(bus.has_value()) << "err=" << v2::error::toString(bus.error());
-    ASSERT_EQ(m5hal_test_support::peekBus(bus.value()), candidate);
+    ASSERT_EQ(lhal_test_support::peekBus(bus.value()), candidate);
 
     auto direct = candidate->close();
     ASSERT_FALSE(direct.has_value());
@@ -591,7 +591,7 @@ TEST(BusViewClose, DowncastFacadeCannotBypassRegistryCloseOrdering)
 
     auto bus = view.acquire(cfg);
     ASSERT_TRUE(bus.has_value()) << "err=" << v2::error::toString(bus.error());
-    auto* concrete = dynamic_cast<v2::i2c::Bus*>(m5hal_test_support::peekBus(bus.value()));
+    auto* concrete = dynamic_cast<v2::i2c::Bus*>(lhal_test_support::peekBus(bus.value()));
     ASSERT_NE(concrete, nullptr);
 
     auto direct = concrete->close();
@@ -617,7 +617,7 @@ TEST(BusViewClose, DistinguishesUnconnectedViewFromInvalidHandle)
     auto not_connected = unconnected.close(bus.value());
     ASSERT_FALSE(not_connected.has_value());
     EXPECT_EQ(not_connected.error(), v2::error::error_t::NOT_CONNECTED);
-    EXPECT_NE(m5hal_test_support::peekBus(bus.value()), nullptr);
+    EXPECT_NE(lhal_test_support::peekBus(bus.value()), nullptr);
 
     auto invalid = connected.close(v2::i2c::BusHandle{});
     ASSERT_FALSE(invalid.has_value());
@@ -702,7 +702,7 @@ TEST(BusViewClose, NoMutationFailureRollsBackLiveAndCanRetry)
     ASSERT_FALSE(first.has_value());
     EXPECT_EQ(first.error(), v2::error::error_t::TIMEOUT_ERROR);
     // Nothing changed: the same handle still names the same live bus.
-    EXPECT_EQ(m5hal_test_support::peekBus(bus.value()), scripted);
+    EXPECT_EQ(lhal_test_support::peekBus(bus.value()), scripted);
 
     auto retried = view.close(bus.value());
     ASSERT_TRUE(retried.has_value());
@@ -860,7 +860,7 @@ TEST(I2cBusView, AcquireInternsAndDrivesBackend)
     auto a = hal.I2C.acquire(cfg);
     ASSERT_TRUE(a.has_value());
     ASSERT_TRUE(a.value().valid());
-    auto* bus = m5hal_test_support::peekBus(a.value());
+    auto* bus = lhal_test_support::peekBus(a.value());
     ASSERT_NE(bus, nullptr);
     EXPECT_EQ(bus->getConfig().pin_scl, gpio.scl());  // facade exposes the wiring
 
@@ -919,7 +919,7 @@ TEST(I2cBusViewLogical, LogicalAcquireCreatesSoftwareBusAndInterns)
 
     auto a = hal.I2C.acquire(req);
     ASSERT_TRUE(a.has_value());
-    auto* bus = m5hal_test_support::peekBus(a.value());
+    auto* bus = lhal_test_support::peekBus(a.value());
     ASSERT_NE(bus, nullptr);
     EXPECT_EQ(bus->getConfig().pin_scl, gpio.scl());
     EXPECT_EQ(bus->backendKind(), v2::types::backend_kind_t::Software);                   // software before commit
@@ -1104,8 +1104,8 @@ TEST(I2cFacadeSwap, NoMutationCloseFailureKeepsFacadeLiveAndPropagatesExactError
     auto begun = accessor.beginAccess(::lhal::v2::bus::WaitFor::ms(0));
     ASSERT_TRUE(begun.has_value()) << "err=" << v2::error::toString(begun.error());
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended))
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended))
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(ended));
 
     auto retried = facade.swapBackend(std::unique_ptr<v2::i2c::IBus>{new FakeHwBackend(0, nullptr)},
                                       lhal::v2::bus::WaitForever{});
@@ -1218,8 +1218,8 @@ TEST(I2cFacadeClose, DirectCloseThenInitReopensForAccess)
     auto begun = accessor.beginAccess(::lhal::v2::bus::WaitFor::ms(0));
     ASSERT_TRUE(begun.has_value()) << "err=" << v2::error::toString(begun.error());
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended))
-        << "err=" << v2::error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended))
+        << "err=" << v2::error::toString(lhal_test_support::resultOperation(ended));
 
     auto reclosed = bus.close();
     ASSERT_TRUE(reclosed.has_value()) << "err=" << v2::error::toString(reclosed.error());
@@ -1270,9 +1270,9 @@ TEST(I2cBusViewHandle, AccessorBuiltFromTheAcquireTemporaryDrivesTheBus)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }
 

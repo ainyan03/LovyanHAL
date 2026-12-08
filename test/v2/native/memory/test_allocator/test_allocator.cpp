@@ -786,7 +786,7 @@ TEST(MemoryAllocator, TempBufferReleaseGivesUpOwnership)
     EXPECT_EQ(alloc.usedBlocks(), 0u);
 }
 
-TEST(MemoryAllocator, DefaultAllocatorIsM5HALCoreMemory)
+TEST(MemoryAllocator, DefaultAllocatorIsDefaultHalMemory)
 {
     EXPECT_EQ(&lhal::v2::memory::defaultAllocator(), &getLovyan_Hal().Memory);
 }
@@ -860,6 +860,6 @@ TEST(MemoryAllocator, ConcurrentTempAllocationsNeverOverlapAndAllFinish)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }

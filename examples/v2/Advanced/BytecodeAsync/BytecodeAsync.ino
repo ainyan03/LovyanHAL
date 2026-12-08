@@ -24,7 +24,7 @@
 #include <LovyanHAL.hpp>
 #include "scripts.hpp"
 
-namespace m5hal    = lhal::v2;
+namespace lhal_ns  = lhal::v2;
 namespace bytecode = lhal::v2::bytecode;
 
 // ---- M5Stack Core BASIC pin map ---------------------------------------------

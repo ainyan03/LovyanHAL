@@ -8,7 +8,7 @@
 //
 //     int main(int argc, char** argv) {
 //         ::testing::InitGoogleTest(&argc, argv);
-//         m5hal_test_support::beginDefaultHal();
+//         lhal_test_support::beginDefaultHal();
 //         return RUN_ALL_TESTS();
 //     }
 
@@ -17,7 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace m5hal_test_support {
+namespace lhal_test_support {
 
 inline void beginDefaultHal(void)
 {
@@ -47,6 +47,6 @@ private:
     lhal::v2::Hal _hal;
 };
 
-}  // namespace m5hal_test_support
+}  // namespace lhal_test_support
 
 #endif  // LHAL_TEST_V2_SUPPORT_DEFAULT_HAL_HPP

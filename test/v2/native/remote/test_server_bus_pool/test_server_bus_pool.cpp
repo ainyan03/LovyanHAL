@@ -20,8 +20,8 @@ using namespace lhal::v2;
 #define EXPECT_OK_RESULT(expr)                                                           \
     do {                                                                                 \
         auto m5hal_result = (expr);                                                      \
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(m5hal_result))                   \
-            << "err=" << error::toString(m5hal_test_support::resultError(m5hal_result)); \
+        ASSERT_TRUE(lhal_test_support::resultCompleted(m5hal_result))                   \
+            << "err=" << error::toString(lhal_test_support::resultError(m5hal_result)); \
     } while (false)
 
 void expectError(const result_t<void>& r, error::error_t expected)
@@ -405,7 +405,7 @@ private:
 
 void failFirstClose(i2c::BusHandle handle)
 {
-    auto* facade = dynamic_cast<i2c::Bus*>(m5hal_test_support::peekBus(handle));
+    auto* facade = dynamic_cast<i2c::Bus*>(lhal_test_support::peekBus(handle));
     ASSERT_NE(facade, nullptr);
     EXPECT_OK_RESULT(facade->swapBackend(std::make_unique<FailFirstClose>(), bus::WaitFor::ms(0)));
 }
@@ -561,7 +561,7 @@ TEST(RemotePDMBusInit, RejectsWiringBeforeSessionAndReportsMissingSessionSeparat
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

@@ -798,8 +798,8 @@ using GroupCtx = ::lhal::v2::service::ServiceContext;
 #define ASSERT_SERVICE_OK(expression)                                                              \
     do {                                                                                           \
         const auto result_ = (expression);                                                         \
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(result_))                                  \
-            << "err=" << ::lhal::v2::error::toString(m5hal_test_support::resultError(result_)); \
+        ASSERT_TRUE(lhal_test_support::resultCompleted(result_))                                  \
+            << "err=" << ::lhal::v2::error::toString(lhal_test_support::resultError(result_)); \
     } while (false)
 
 #define EXPECT_SERVICE_RUN(expression, expected_progress)                                              \
@@ -1341,7 +1341,7 @@ TEST(GPIOGroupWatch, SetWatchSinkFailureLeavesNoSinkNoService)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

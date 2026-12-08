@@ -3,7 +3,7 @@
 #define LHAL_TEST_TRANSFER_RESULT_ASSERT_HPP
 #include <lhal/v2/hal/bus/transfer_result.hpp>
 
-namespace m5hal_test_support {
+namespace lhal_test_support {
 inline bool resultCompleted(const lhal::v2::bus::EndResult& result)
 {
     return result.completed();
@@ -84,5 +84,5 @@ auto resultDescription(const lhal::v2::bus::TransferResult<T>& result)
 {
     return result.toString();
 }
-}  // namespace m5hal_test_support
+}  // namespace lhal_test_support
 #endif

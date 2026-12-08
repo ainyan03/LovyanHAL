@@ -32,7 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-namespace m5hal      = lhal::v2;
+namespace lhal_ns    = lhal::v2;
 namespace posix_uart = lhal::v2::variants::frameworks::posix::hal::uart;
 
 // ---------------------------------------------------------------------------

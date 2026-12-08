@@ -180,7 +180,7 @@ TEST(ArduinoI2CTimeout, FixedVendorDeadlineDegradesButExplicitStallExcessIsRejec
         InspectableMasterAccessor accessor{harness.bus, cfg};
         const auto before = harness.bus.timeoutDegradations();
         auto result       = accessor.probe();
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(result)) << m5hal_test_support::resultDescription(result);
+        ASSERT_TRUE(lhal_test_support::resultCompleted(result)) << lhal_test_support::resultDescription(result);
         EXPECT_EQ(harness.bus.timeoutDegradations(), before + 1);
 #if !defined(LHAL_TEST_NO_WIRE_TIMEOUT)
         EXPECT_EQ(trace.wire_timeout_ms, 65535u);
@@ -194,10 +194,10 @@ TEST(ArduinoI2CTimeout, FixedVendorDeadlineDegradesButExplicitStallExcessIsRejec
         cfg.stall_limit = stall;
         InspectableMasterAccessor accessor{harness.bus, cfg};
         auto explicit_transfer = accessor.write(data::ConstDataSpan{});
-        EXPECT_EQ(m5hal_test_support::resultOperation(explicit_transfer), error::error_t::UNSUPPORTED);
+        EXPECT_EQ(lhal_test_support::resultOperation(explicit_transfer), error::error_t::UNSUPPORTED);
         EXPECT_EQ(accessor.accessEnding().ending(), bus::EndState::NotRun);
         auto probe = accessor.probe();
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(probe)) << m5hal_test_support::resultDescription(probe);
+        ASSERT_TRUE(lhal_test_support::resultCompleted(probe)) << lhal_test_support::resultDescription(probe);
     }
     EXPECT_FALSE(harness.bus.maxStallLimit().has_value());
 }
@@ -223,7 +223,7 @@ TEST(ArduinoI2CTimeout, FixedVendorDeadlineCountsDegradation)
     harness.init();
     InspectableMasterAccessor accessor{harness.bus, harness.access_config};
     auto result = accessor.probe();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(result)) << m5hal_test_support::resultDescription(result);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(result)) << lhal_test_support::resultDescription(result);
     EXPECT_EQ(harness.bus.timeoutDegradations(), 1u);
 }
 
@@ -251,14 +251,14 @@ TEST(ArduinoI2CTimeout, RepeatedStartFinishesReadAndStopAfterIntervalExpires)
     trace.end_hook                    = [&] { accessor.context().runtime.started_us -= 1000000; };
     uint8_t received                  = 0;
     auto result                       = accessor.readRegister(0x12, &received, 1);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(result)) << m5hal_test_support::resultDescription(result);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(result)) << lhal_test_support::resultDescription(result);
     EXPECT_EQ(trace.request_calls, 1u);
     EXPECT_FALSE(trace.pending_nonstop);
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended)) << m5hal_test_support::resultDescription(ended);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended)) << lhal_test_support::resultDescription(ended);
     trace.end_hook = {};
     auto next      = accessor.write(data::ConstDataSpan{});
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(next)) << m5hal_test_support::resultDescription(next);
+    EXPECT_TRUE(lhal_test_support::resultCompleted(next)) << lhal_test_support::resultDescription(next);
     EXPECT_FALSE(trace.stale_pending);
     EXPECT_EQ(h.bus.timeoutDegradations(), 2u);
 #if !defined(LHAL_TEST_NO_WIRE_TIMEOUT)
@@ -308,7 +308,7 @@ TEST(ArduinoI2CTimeout, LegacyOwnedTimerUsesCurrentApbAndRestoresDefaultOnShared
         cfg.stall_limit = stall;
         InspectableMasterAccessor accessor{target, cfg};
         auto result = accessor.write(data::ConstDataSpan{&byte, 1});
-        EXPECT_TRUE(m5hal_test_support::resultCompleted(result)) << m5hal_test_support::resultDescription(result);
+        EXPECT_TRUE(lhal_test_support::resultCompleted(result)) << lhal_test_support::resultDescription(result);
     };
     write(h.bus, std::nullopt);
     EXPECT_EQ(i2cMaster.stall_register, 1400000u);
@@ -346,8 +346,8 @@ TEST(ArduinoI2CTimeout, LegacyOwnedTimerProgramsEachLimit)
         return accessor.write(data::ConstDataSpan{&byte, 1});
     };
     auto explicit_limit = write(bus::WaitFor::ms(10));
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(explicit_limit))
-        << m5hal_test_support::resultDescription(explicit_limit);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(explicit_limit))
+        << lhal_test_support::resultDescription(explicit_limit);
     ASSERT_EQ(i2cMaster.stall_settings.size(), 1u);
     EXPECT_EQ(i2cMaster.stall_settings.back(), 19u);
 
@@ -359,16 +359,16 @@ TEST(ArduinoI2CTimeout, LegacyOwnedTimerProgramsEachLimit)
     EXPECT_EQ(i2cMaster.stall_settings.back(), 21u);
 
     auto omitted = write(std::nullopt);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(omitted)) << m5hal_test_support::resultDescription(omitted);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(omitted)) << lhal_test_support::resultDescription(omitted);
     EXPECT_EQ(i2cMaster.stall_settings.size(), 3u);
     h.access_config.freq = 100000;
     auto changed_clock   = write(std::nullopt);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(changed_clock))
-        << m5hal_test_support::resultDescription(changed_clock);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(changed_clock))
+        << lhal_test_support::resultDescription(changed_clock);
     EXPECT_EQ(trace.set_clock_calls, 2u);
     ASSERT_EQ(i2cMaster.stall_settings.size(), 4u);
     EXPECT_EQ(i2cMaster.stall_register, 21u);
-    EXPECT_EQ(m5hal_test_support::resultOperation(write(bus::WaitFor::us(maximum->microseconds() + 1))),
+    EXPECT_EQ(lhal_test_support::resultOperation(write(bus::WaitFor::us(maximum->microseconds() + 1))),
               error::error_t::UNSUPPORTED);
     EXPECT_EQ(trace.end_transmission_calls, 4u);
     EXPECT_EQ(i2cMaster.stall_settings.size(), 4u);
@@ -386,7 +386,7 @@ TEST(ArduinoI2CTimeout, FixedOwnedTimerAcceptsEqualityCountsTighterRequestAndRej
     h.access_config.stall_limit = bus::WaitFor::us(1);
     InspectableMasterAccessor accessor{h.bus, h.access_config};
     auto rejected = accessor.write(data::ConstDataSpan{});
-    EXPECT_EQ(m5hal_test_support::resultOperation(rejected), error::error_t::UNSUPPORTED);
+    EXPECT_EQ(lhal_test_support::resultOperation(rejected), error::error_t::UNSUPPORTED);
     EXPECT_EQ(trace.end_transmission_calls, 0u);
     return;
 #else
@@ -397,7 +397,7 @@ TEST(ArduinoI2CTimeout, FixedOwnedTimerAcceptsEqualityCountsTighterRequestAndRej
         h.access_config.stall_limit = stall;
         InspectableMasterAccessor accessor{h.bus, h.access_config};
         auto result = accessor.write(data::ConstDataSpan{&byte, 1});
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(result)) << m5hal_test_support::resultDescription(result);
+        ASSERT_TRUE(lhal_test_support::resultCompleted(result)) << lhal_test_support::resultDescription(result);
     }
     EXPECT_EQ(h.bus.timeoutDegradations(), 2u);
     const auto before = trace.end_transmission_calls;
@@ -405,7 +405,7 @@ TEST(ArduinoI2CTimeout, FixedOwnedTimerAcceptsEqualityCountsTighterRequestAndRej
         h.access_config.stall_limit = stall;
         InspectableMasterAccessor accessor{h.bus, h.access_config};
         auto result = accessor.write(data::ConstDataSpan{&byte, 1});
-        EXPECT_EQ(m5hal_test_support::resultOperation(result), error::error_t::UNSUPPORTED);
+        EXPECT_EQ(lhal_test_support::resultOperation(result), error::error_t::UNSUPPORTED);
         EXPECT_EQ(accessor.accessEnding().ending(), bus::EndState::NotRun);
     }
     EXPECT_EQ(trace.end_transmission_calls, before);
@@ -422,7 +422,7 @@ TEST(ArduinoI2CTimeout, AcquireFacadeExposesCounterBeforeNativeCallOncePerTransa
     namespace bus = ::lhal::v2::bus;
     Harness h;
     ::lhal::v2::ResourceDomain domain;
-    m5hal_test_support::LocallyBoundDomain bound{domain};
+    lhal_test_support::LocallyBoundDomain bound{domain};
     bus::LocalBackend local{domain};
     // The bus borrows h.wire: close it before the harness goes away.
     struct CloseDomainAtExit {
@@ -431,19 +431,19 @@ TEST(ArduinoI2CTimeout, AcquireFacadeExposesCounterBeforeNativeCallOncePerTransa
         {
             // The fake Wire callbacks observe the facade only while it is live.
             trace.observed_bus = nullptr;
-            m5hal_test_support::closeDomainBuses(domain);
+            lhal_test_support::closeDomainBuses(domain);
         }
     } close_at_exit{local.ownerDomainId()};
     i2c::BusView view{&local};
     auto acquired = view.acquire(h.bus_config, native::borrowed(h.wire));
     ASSERT_TRUE(acquired.has_value()) << error::toString(acquired.error());
-    i2c::IBus* facade = m5hal_test_support::peekBus(acquired.value());
+    i2c::IBus* facade = lhal_test_support::peekBus(acquired.value());
     ASSERT_NE(facade, nullptr);
     trace.observed_bus = facade;
     InspectableMasterAccessor accessor{*facade, h.access_config};
     uint8_t received = 0;
     auto result      = accessor.readRegister(0x12, &received, 1);
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(result)) << m5hal_test_support::resultDescription(result);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(result)) << lhal_test_support::resultDescription(result);
     EXPECT_EQ(facade->timeoutDegradations(), 1u);
     EXPECT_EQ(trace.degradations_at_wire, 1u);
     EXPECT_FALSE(trace.pending_nonstop);
@@ -453,13 +453,13 @@ TEST(ArduinoI2CTimeout, AcquireFacadeExposesCounterBeforeNativeCallOncePerTransa
 // closed before those objects go away.
 struct NativeAcquireFixture {
     ::lhal::v2::ResourceDomain domain;
-    m5hal_test_support::LocallyBoundDomain bound{domain};
+    lhal_test_support::LocallyBoundDomain bound{domain};
     ::lhal::v2::bus::LocalBackend local{domain};
     i2c::BusView view{&local};
 
     ~NativeAcquireFixture()
     {
-        m5hal_test_support::closeDomainBuses(local.ownerDomainId());
+        lhal_test_support::closeDomainBuses(local.ownerDomainId());
     }
     size_t occupied() const
     {
@@ -538,7 +538,7 @@ TEST(ArduinoI2CNative, BorrowedWithoutPinsIsKeyedByTheNativeObject)
     EXPECT_NE(other.value(), acquired.value());
     EXPECT_EQ(f.occupied(), 2u);
 
-    i2c::IBus* facade = m5hal_test_support::peekBus(acquired.value());
+    i2c::IBus* facade = lhal_test_support::peekBus(acquired.value());
     ASSERT_NE(facade, nullptr);
     i2c::MasterAccessConfig access{};
     access.address = 0x3C;
@@ -546,7 +546,7 @@ TEST(ArduinoI2CNative, BorrowedWithoutPinsIsKeyedByTheNativeObject)
     i2c::MasterAccessor accessor{acquired.value(), access};
     uint8_t received = 0;
     auto result      = accessor.readRegister(0x12, &received, 1);
-    EXPECT_TRUE(m5hal_test_support::resultCompleted(result)) << m5hal_test_support::resultDescription(result);
+    EXPECT_TRUE(lhal_test_support::resultCompleted(result)) << lhal_test_support::resultDescription(result);
 }
 
 TEST(ArduinoI2CNative, OnePinOfThePairIsRejectedBeforeTheWireIsLookedAt)
@@ -598,7 +598,7 @@ struct PortableWireFixture {
     ::lhal::v2::bus::LocalPortableProvider<i2c::BusTraits> arduino{&i2c::makePortableBackend_arduino,
                                                                       &defaultWireIdentity};
     ::lhal::v2::ResourceDomain domain;
-    m5hal_test_support::LocallyBoundDomain bound{domain};
+    lhal_test_support::LocallyBoundDomain bound{domain};
     ::lhal::v2::bus::LocalBackend local{domain};
     i2c::BusView view{&local};
 
@@ -609,7 +609,7 @@ struct PortableWireFixture {
     }
     ~PortableWireFixture()
     {
-        m5hal_test_support::closeDomainBuses(local.ownerDomainId());
+        lhal_test_support::closeDomainBuses(local.ownerDomainId());
     }
     size_t occupied() const
     {
@@ -625,7 +625,7 @@ TEST(ArduinoI2CNative, DefaultWireBelongsToOneBusWhicheverPathComesFirst)
     PortableWireFixture f;
     auto portable = f.view.acquire(wiring(22, 21));
     ASSERT_TRUE(portable.has_value()) << error::toString(portable.error());
-    EXPECT_EQ(m5hal_test_support::peekBus(portable.value())->backendKind(),
+    EXPECT_EQ(lhal_test_support::peekBus(portable.value())->backendKind(),
               ::lhal::v2::types::backend_kind_t::Hardware);
     EXPECT_EQ(trace.wire_begin_calls, 1u);
 
@@ -667,7 +667,7 @@ TEST(ArduinoI2CNative, BackendWithoutALocalDomainIsUnsupported)
 {
     TwoWire wire;
     resetTrace();
-    m5hal_test_support::NoLocalDomainBackend remote_like;
+    lhal_test_support::NoLocalDomainBackend remote_like;
     auto acquired =
         i2c::NativeProvider<native::Borrowed<TwoWire>>::acquire(remote_like, wiring(22, 21), native::borrowed(wire));
     EXPECT_EQ(errorOf(acquired), error::error_t::UNSUPPORTED);
@@ -688,14 +688,14 @@ TEST(ArduinoI2CShortWrite, PrefixShortReturnsBufferOverflowWithoutEndTransmissio
     const uint8_t payload[]{0xA1, 0xB2, 0xC3};
     auto transferred = accessor.transfer(i2c::TransferDesc{uint16_t{0x1234}},
                                          data::ConstDataSpan{payload, sizeof(payload)}, data::DataSpan{});
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(transferred));
-    EXPECT_EQ(m5hal_test_support::resultError(transferred), error::error_t::BUFFER_OVERFLOW);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(transferred));
+    EXPECT_EQ(lhal_test_support::resultError(transferred), error::error_t::BUFFER_OVERFLOW);
     EXPECT_EQ(trace.begin_transmission_calls, size_t{1});
     EXPECT_EQ(trace.write_calls, size_t{1});
     EXPECT_EQ(trace.end_transmission_calls, size_t{0});
 
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended)) << m5hal_test_support::resultDescription(ended);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended)) << lhal_test_support::resultDescription(ended);
 }
 
 TEST(ArduinoI2CShortWrite, PayloadShortReturnsBufferOverflowWithoutEndTransmission)
@@ -711,14 +711,14 @@ TEST(ArduinoI2CShortWrite, PayloadShortReturnsBufferOverflowWithoutEndTransmissi
     const uint8_t payload[]{0xA1, 0xB2, 0xC3};
     auto transferred = accessor.transfer(i2c::TransferDesc{uint8_t{0x42}},
                                          data::ConstDataSpan{payload, sizeof(payload)}, data::DataSpan{});
-    ASSERT_FALSE(m5hal_test_support::resultCompleted(transferred));
-    EXPECT_EQ(m5hal_test_support::resultError(transferred), error::error_t::BUFFER_OVERFLOW);
+    ASSERT_FALSE(lhal_test_support::resultCompleted(transferred));
+    EXPECT_EQ(lhal_test_support::resultError(transferred), error::error_t::BUFFER_OVERFLOW);
     EXPECT_EQ(trace.begin_transmission_calls, size_t{1});
     EXPECT_EQ(trace.write_calls, size_t{2});
     EXPECT_EQ(trace.end_transmission_calls, size_t{0});
 
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended)) << m5hal_test_support::resultDescription(ended);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended)) << lhal_test_support::resultDescription(ended);
 }
 
 TEST(ArduinoI2CShortWrite, SuccessEndsOnceAndReportsPayloadTotalsAndConfig)
@@ -733,10 +733,10 @@ TEST(ArduinoI2CShortWrite, SuccessEndsOnceAndReportsPayloadTotalsAndConfig)
     const uint8_t payload[]{0xA1, 0xB2, 0xC3};
     auto transferred = accessor.transfer(i2c::TransferDesc{uint8_t{0x42}},
                                          data::ConstDataSpan{payload, sizeof(payload)}, data::DataSpan{});
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(transferred))
-        << "err=" << error::toString(m5hal_test_support::resultError(transferred));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(transferred)->tx, sizeof(payload));
-    EXPECT_EQ(m5hal_test_support::resultValuePointer(transferred)->rx, size_t{0});
+    ASSERT_TRUE(lhal_test_support::resultCompleted(transferred))
+        << "err=" << error::toString(lhal_test_support::resultError(transferred));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(transferred)->tx, sizeof(payload));
+    EXPECT_EQ(lhal_test_support::resultValuePointer(transferred)->rx, size_t{0});
     EXPECT_EQ(trace.begin_transmission_calls, size_t{1});
     EXPECT_EQ(trace.write_calls, size_t{2});
     EXPECT_EQ(trace.write_sizes[0], size_t{1});
@@ -757,7 +757,7 @@ TEST(ArduinoI2CShortWrite, SuccessEndsOnceAndReportsPayloadTotalsAndConfig)
     EXPECT_EQ(harness.bus.getConfig().pin_scl, harness.bus_config.pin_scl);
 
     auto ended = accessor.endAccess();
-    ASSERT_TRUE(m5hal_test_support::resultCompleted(ended)) << m5hal_test_support::resultDescription(ended);
+    ASSERT_TRUE(lhal_test_support::resultCompleted(ended)) << lhal_test_support::resultDescription(ended);
 }
 
 TEST(ArduinoI2cShortWrite, UnobservableBorrowedFaultDoesNotQuarantinePermanently)
@@ -781,7 +781,7 @@ TEST(ArduinoI2cShortWrite, UnobservableBorrowedFaultDoesNotQuarantinePermanently
     ASSERT_TRUE(accessor.beginAccess().has_value());
     trace.end_transmission_result = 5;  // TIMEOUT_ERROR
     auto failed                   = accessor.write(tx, sizeof(tx));
-    EXPECT_EQ(m5hal_test_support::resultOperation(failed), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(failed), error::error_t::TIMEOUT_ERROR);
     EXPECT_EQ(accessor.accessEnding().ending(), ::lhal::v2::bus::EndState::Released);
     ASSERT_TRUE(accessor.endAccess().has_value());
 
@@ -815,7 +815,7 @@ TEST(ArduinoI2cShortWrite, ObservableOwnedFaultWithLowLinesStucksAndRecovers)
     trace.end_transmission_result   = 4;  // I2C_BUS_ERROR
     ASSERT_TRUE(accessor.beginAccess().has_value());
     auto stuck = accessor.write(tx, sizeof(tx));
-    EXPECT_EQ(m5hal_test_support::resultOperation(stuck), error::error_t::I2C_BUS_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(stuck), error::error_t::I2C_BUS_ERROR);
     EXPECT_EQ(accessor.accessEnding().ending(), ::lhal::v2::bus::EndState::Stuck);
     EXPECT_EQ(accessor.accessEnding().endingError(), error::error_t::TIMEOUT_ERROR);
     auto ended = accessor.endAccess();
@@ -924,8 +924,8 @@ int TwoWire::read()
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

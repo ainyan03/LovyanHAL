@@ -4,7 +4,7 @@
 
 #include <LovyanHAL.hpp>
 
-namespace m5hal_test_support {
+namespace lhal_test_support {
 
 // A backend with no local resource domain, which is how a remote backend
 // looks to a native provider. Native policies must be refused on it with
@@ -39,6 +39,6 @@ struct NoLocalDomainBackend : lhal::v2::bus::IHalBackend {
     }
 };
 
-}  // namespace m5hal_test_support
+}  // namespace lhal_test_support
 
 #endif

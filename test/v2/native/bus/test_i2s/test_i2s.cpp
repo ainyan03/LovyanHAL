@@ -17,8 +17,8 @@ namespace {
 #define ASSERT_RESULT_OK(expr)                                                                     \
     do {                                                                                           \
         auto result_ok = (expr);                                                                   \
-        ASSERT_TRUE(m5hal_test_support::resultCompleted(result_ok))                                \
-            << "err=" << lhal::v2::error::toString(m5hal_test_support::resultError(result_ok)); \
+        ASSERT_TRUE(lhal_test_support::resultCompleted(result_ok))                                \
+            << "err=" << lhal::v2::error::toString(lhal_test_support::resultError(result_ok)); \
     } while (false)
 
 TEST(I2sEspIdfPcmPrimitive, CollapsesHwV2PairsToLeftSlot)
@@ -672,7 +672,7 @@ TEST(TxAccessor, EndAccessOutsideAccessIsInvalidState)
 
     auto ended = tx.endAccess();
     ASSERT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultOperation(ended), lhal::v2::error::error_t::INVALID_STATE);
+    EXPECT_EQ(lhal_test_support::resultOperation(ended), lhal::v2::error::error_t::INVALID_STATE);
 }
 
 TEST(RxAccessor, ActiveAccessTracksLastReadOnly)
@@ -720,7 +720,7 @@ TEST(RxAccessor, EndAccessOutsideAccessIsInvalidState)
 
     auto ended = rx.endAccess();
     ASSERT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultOperation(ended), lhal::v2::error::error_t::INVALID_STATE);
+    EXPECT_EQ(lhal_test_support::resultOperation(ended), lhal::v2::error::error_t::INVALID_STATE);
 }
 
 TEST(Accessor, WriteAndReadSugarsPublishCombinedLastStatus)
@@ -984,7 +984,7 @@ TEST(CompositeAccessBudget, BothChannelsHaveNoLocalIoDeadline)
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
+    lhal_test_support::installGtestWatchdog();
     return RUN_ALL_TESTS();
 }
 

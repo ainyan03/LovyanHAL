@@ -29,7 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 
-namespace m5hal        = lhal::v2;
+namespace lhal_ns      = lhal::v2;
 namespace posix_uart   = lhal::v2::variants::frameworks::posix::hal::uart;
 namespace posix_tcp    = lhal::v2::variants::frameworks::posix::hal::tcp;
 namespace posix_remote = lhal::v2::variants::frameworks::posix::hal::remote;

@@ -2148,7 +2148,7 @@ TEST(GlobalBusRegistryDomains, CloseInDomainOfAnotherDomainIsRefusedWhileTheBusI
     ASSERT_TRUE(found);
     EXPECT_EQ(foreign, error::error_t::INVALID_ARGUMENT);
     EXPECT_EQ(own, error::error_t::BUSY);
-    EXPECT_NE(m5hal_test_support::peekBus(i2c::BusHandle{acquired.value()}), nullptr);
+    EXPECT_NE(lhal_test_support::peekBus(i2c::BusHandle{acquired.value()}), nullptr);
 }
 
 TEST(GlobalBusRegistryDomains, CloseDomainBestEffortClosesIdleBusesAndLeavesBusyOnes)
@@ -2175,7 +2175,7 @@ TEST(GlobalBusRegistryDomains, CloseDomainBestEffortClosesIdleBusesAndLeavesBusy
     // Best effort: the idle bus and the quarantined one go, the busy one stays usable.
     EXPECT_EQ(errorOf(registry.closeDomainBestEffort(82)), error::error_t::BUSY);
     EXPECT_EQ(registry.occupiedCount(82), 1u);
-    EXPECT_EQ(m5hal_test_support::peekBus(idle), nullptr);
+    EXPECT_EQ(lhal_test_support::peekBus(idle), nullptr);
     EXPECT_EQ(inflightOf(busy.token()), 1u);
     uint8_t byte = 0;
     EXPECT_TRUE(dev.read(data::DataSpan{&byte, 1}).has_value());
@@ -2792,7 +2792,7 @@ TEST(BusViewHandle, AcquireBindCloseLeavesTheDormantAccessorClosed)
 
     // A bound but dormant accessor does not hold the bus open.
     ASSERT_TRUE(hal.I2C.close(handle).has_value());
-    EXPECT_EQ(m5hal_test_support::peekBus(handle), nullptr);
+    EXPECT_EQ(lhal_test_support::peekBus(handle), nullptr);
     auto reopened = dev.beginAccess(bus::WaitFor::ms(0));
     ASSERT_FALSE(reopened.has_value());
     EXPECT_EQ(reopened.error(), error::error_t::CLOSED);
@@ -2821,9 +2821,9 @@ TEST(BusViewHandle, AnotherHalCannotCloseTheBusAndKeepsItsOwnBus)
     EXPECT_NE(mine.value(), theirs.value());
 
     EXPECT_EQ(errorOf(second.I2C.close(mine.value())), error::error_t::INVALID_ARGUMENT);
-    EXPECT_NE(m5hal_test_support::peekBus(mine.value()), nullptr);
+    EXPECT_NE(lhal_test_support::peekBus(mine.value()), nullptr);
     ASSERT_TRUE(second.I2C.close(theirs.value()).has_value());
-    EXPECT_NE(m5hal_test_support::peekBus(mine.value()), nullptr);
+    EXPECT_NE(lhal_test_support::peekBus(mine.value()), nullptr);
     ASSERT_TRUE(first.I2C.close(mine.value()).has_value());
 }
 
@@ -2836,7 +2836,7 @@ TEST(BusViewHandle, InvalidAndWrongKindHandlesAreRejectedWithoutTouchingTheRegis
     auto acquired = hal.I2C.acquire(halI2cConfig(22, 21));
     ASSERT_TRUE(acquired.has_value());
     EXPECT_EQ(errorOf(unconnected.close(acquired.value())), error::error_t::NOT_CONNECTED);
-    EXPECT_NE(m5hal_test_support::peekBus(acquired.value()), nullptr);
+    EXPECT_NE(lhal_test_support::peekBus(acquired.value()), nullptr);
     ASSERT_TRUE(hal.I2C.close(acquired.value()).has_value());
 }
 
@@ -3221,7 +3221,7 @@ TEST(BusViewHandle, BackendWithoutADomainIdNeverTouchesDirectUsersBuses)
         const int closes = g_close_calls.load();
         EXPECT_EQ(errorOf(starved.I2C.close(direct)), error::error_t::OUT_OF_RESOURCE);
         EXPECT_EQ(g_close_calls.load(), closes);
-        EXPECT_NE(m5hal_test_support::peekBus(direct), nullptr);
+        EXPECT_NE(lhal_test_support::peekBus(direct), nullptr);
         auto acquired = starved.I2C.acquire(halI2cConfig(22, 21));
         ASSERT_FALSE(acquired.has_value());
         EXPECT_EQ(acquired.error(), error::error_t::OUT_OF_RESOURCE);
@@ -3232,7 +3232,7 @@ TEST(BusViewHandle, BackendWithoutADomainIdNeverTouchesDirectUsersBuses)
             EXPECT_EQ(committed.error(), error::error_t::OUT_OF_RESOURCE);
         }
         EXPECT_EQ(inflightOf(direct.token()), 0u);
-        EXPECT_NE(m5hal_test_support::peekBus(direct), nullptr);
+        EXPECT_NE(lhal_test_support::peekBus(direct), nullptr);
     }
     for (auto id : ids) {
         registry.releaseDomainId(id);
@@ -3329,8 +3329,8 @@ TEST(BytecodeRunnerHandleBinding, RefusedRegistrationAndRunnerDestructionRelease
 int main(int argc, char** argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }

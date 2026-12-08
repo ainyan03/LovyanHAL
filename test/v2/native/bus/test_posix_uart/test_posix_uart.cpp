@@ -210,7 +210,7 @@ TEST(PosixUARTClose, RestoresTermiosAndAllowsDirectAttachReuse)
     auto begun = tx.beginAccess(::lhal::v2::bus::WaitFor::ms(0));
     ASSERT_TRUE(begun.has_value()) << "err=" << error::toString(begun.error());
     auto ended = tx.endAccess();
-    ASSERT_TRUE(ended.has_value()) << "err=" << error::toString(m5hal_test_support::resultOperation(ended));
+    ASSERT_TRUE(ended.has_value()) << "err=" << error::toString(lhal_test_support::resultOperation(ended));
     auto reclosed = bus.close();
     ASSERT_TRUE(reclosed.has_value()) << "err=" << error::toString(reclosed.error());
 }
@@ -1529,7 +1529,7 @@ TEST(PosixUART, EndSeparatesInternalStateLockTimeoutFromDataTimeout)
     EXPECT_TRUE(receiver_ok);
     EXPECT_EQ(backend.tx_end_error, error::error_t::TIMEOUT_ERROR);
     EXPECT_FALSE(ended.has_value());
-    EXPECT_EQ(m5hal_test_support::resultError(ended), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultError(ended), error::error_t::TIMEOUT_ERROR);
 
     // Recovery retries the retained suffix once the state mutex is free.
     auto recovered = tx.beginAccess(bus::WaitFor::ms(100));
@@ -1540,7 +1540,7 @@ TEST(PosixUART, EndSeparatesInternalStateLockTimeoutFromDataTimeout)
     backend.timeout_data = true;
     auto data_timeout    = tx.endAccess();
     EXPECT_EQ(backend.tx_end_error, error::error_t::TIMEOUT_ERROR);
-    EXPECT_EQ(m5hal_test_support::resultOperation(data_timeout), error::error_t::TIMEOUT_ERROR);
+    EXPECT_EQ(lhal_test_support::resultOperation(data_timeout), error::error_t::TIMEOUT_ERROR);
 }
 
 TEST(PosixUART, WriteDrainSharesOneDeadlineAcrossRepeatedWouldBlock)
@@ -1670,9 +1670,9 @@ int main(int argc, char** argv)
     // test run is not killed during teardown.
     ::signal(SIGHUP, SIG_IGN);
     ::testing::InitGoogleTest(&argc, argv);
-    m5hal_test_support::installGtestWatchdog();
-    m5hal_test_support::installBusRegistryCleanup();
-    m5hal_test_support::beginDefaultHal();
+    lhal_test_support::installGtestWatchdog();
+    lhal_test_support::installBusRegistryCleanup();
+    lhal_test_support::beginDefaultHal();
     return RUN_ALL_TESTS();
 }
 
