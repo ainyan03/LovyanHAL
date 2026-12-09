@@ -23,7 +23,6 @@
 #endif
 
 #include <LovyanHAL.hpp>
-#include <lhal/v2/hal/display/display.hpp>
 
 #include <cstdint>
 
@@ -52,8 +51,8 @@ inline uint16_t rgb565Be(uint8_t r8, uint8_t g8, uint8_t b8)
     return static_cast<uint16_t>((v >> 8) | (v << 8));
 }
 
-// Backend-neutral drawing: depends ONLY on `lhal_if::v2::DisplayHandle`.
-void drawStaticScene(lhal_if::v2::DisplayHandle& disp)
+// Backend-neutral drawing: depends ONLY on `display::DisplayHandle` (`lhal_if::v2::DisplayHandle`).
+void drawStaticScene(lhal::v2::display::DisplayHandle& disp)
 {
     const uint16_t kBg = rgb565Be(20, 26, 40);
     (void)disp.fillRect({0, 0, kWidth, kHeight}, kBg, 0u);
@@ -77,7 +76,7 @@ void drawStaticScene(lhal_if::v2::DisplayHandle& disp)
     (void)disp.flush();
 }
 
-void drawAnimatedTile(lhal_if::v2::DisplayHandle& disp, uint32_t frame)
+void drawAnimatedTile(lhal::v2::display::DisplayHandle& disp, uint32_t frame)
 {
     constexpr uint16_t kTileW = 48u;
     constexpr uint16_t kTileH = 48u;
@@ -106,7 +105,7 @@ void drawAnimatedTile(lhal_if::v2::DisplayHandle& disp, uint32_t frame)
         (void)disp.fillRect({prev_x, kTileY, kTileW, kTileH}, rgb565Be(20, 26, 40), 0u);
     }
 
-    const lhal_if::v2::ImageConstView view(tile_buf, lhal_if_v2_pixel_format_rgb565_be(), kTileW, kTileH);
+    const lhal::v2::display::ImageConstView view(tile_buf, lhal_if_v2_pixel_format_rgb565_be(), kTileW, kTileH);
     (void)disp.writeRect(x, kTileY, view, 0u);
     (void)disp.flush();
     prev_x = x;
@@ -117,7 +116,7 @@ lhal::v2::spi::BusHandle g_spi_bus{};
 // `-DLHAL_V2_DISABLE_ESP_LCD`) to use the pure lhal::v2::spi path with zero
 // other code changes.
 lhal::v2::display::SpiDisplay g_disp{};
-lhal_if::v2::DisplayHandle g_handle{};
+lhal::v2::display::DisplayHandle g_handle{};
 uint32_t g_frame = 0u;
 
 }  // namespace
@@ -140,18 +139,14 @@ void setup()
     g_spi_bus = *bus;
 
     // 2) Configure the LCD panel device on that shared bus
-    lhal::v2::display::SpiPanelConfig cfg{};
-    cfg.pin_cs       = kPinCs;
-    cfg.pin_dc       = kPinDc;
-    cfg.pin_rst      = kPinRst;
-    cfg.pin_bl       = kPinBl;
-    cfg.gpio         = &lhal::v2::Lovyan_Hal.Gpio;
-    cfg.freq_hz      = 40000000u;
-    cfg.width        = kWidth;
-    cfg.height       = kHeight;
-    cfg.bgr_order    = true;
-    cfg.invert_color = true;
-    cfg.allocator    = &lhal::v2::memory::defaultAllocator();
+    //    (gpio / allocator left NULL inherit the SPI bus's resource domain)
+    const auto cfg = lhal::v2::display::SpiPanelConfig::withDcPin(kPinDc, kWidth, kHeight)
+                         .setPinCs(kPinCs)
+                         .setPinRst(kPinRst)
+                         .setPinBl(kPinBl)
+                         .setFreqHz(40000000u)
+                         .setBgrOrder(true)
+                         .setInvertColor(true);
 
     if (g_disp.begin(g_spi_bus, cfg) != LHAL_IF_V2_OK) {
         LHAL_LOGE("app", "SpiDisplay::begin failed");

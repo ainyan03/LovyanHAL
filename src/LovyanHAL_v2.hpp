@@ -24,7 +24,7 @@
 // C++17-syntax errors. Skipping the body keeps it to exactly one message.
 #if !defined(__cplusplus)
 
-#error "LovyanHAL_v2.hpp is a C++17 header. From pure C, include <lhal_if/v2/common.h> and <lhal_if/v2/bus/i2c.h> instead."
+#error "LovyanHAL_v2.hpp requires C++17. From C, include <lhal_if/v2/common.h> and <lhal_if/v2/bus/i2c.h>."
 
 #elif __cplusplus < 201703L
 
@@ -348,6 +348,7 @@ static_assert(LHAL_CONFIG_VARIANT_UART == LHAL_CONFIG_VARIANT_UART,
 // 1:1 namespace/filename rule (see spec/architecture.md, namespace-rules
 // section). Callers reach sub-objects via `lovyan::hal::v2::Lovyan_Hal.Gpio.*`.
 #include "./lhal/v2/hal/hal_core.hpp"
+#include "./lhal/v2/hal/display/display.hpp"
 
 namespace lhal {
 namespace v2 {
