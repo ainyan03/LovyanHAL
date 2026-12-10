@@ -17,7 +17,11 @@ Zero-dependency portable C++17 Hardware Abstraction Layer (GPIO / I2C / SPI / UA
 
 - **Supported**: Arduino IDE / `arduino-cli` (`esp32` core), PlatformIO (`arduino` / `espidf`), and ESP-IDF component / ESP-IDF standalone project (`idf.py`). Standalone non-IDF host CMake (`add_subdirectory` / `find_package`) is not supported.
 - **Keep `src/` and `impl/` together**: The translation units under `src/lovyan_hal/v2/` include implementation bodies from `impl/lhal/v2/` via relative paths. Do not vendor `src/` alone without `impl/`.
-- **Public API Guarantee**: Only the documented types/functions under `lhal::v2` (and `lovyan::hal` / `lovyan::variants` aliases), the frozen C-ABI under `src/lhal_if/v2/`, and the `LHAL_CONFIG_*` input macros are part of the public contract. Symbols under any `detail` namespace and internal variant-selection macros (`_macro/offer_*.inl`, winner-selection macros) are internal and subject to change without notice.
+- **Public API Guarantee**: Only the documented types/functions under `lhal::v2` (and `lovyan::hal` / `lovyan::variants` aliases), the C-ABI under `src/lhal_if/v2/`, and the `LHAL_CONFIG_*` input macros are part of the public contract. Symbols under any `detail` namespace and internal variant-selection macros (`_macro/offer_*.inl`, winner-selection macros) are internal and subject to change without notice.
+- **C-ABI (`src/lhal_if/v2/`) Rules**:
+  - Each `*_ABI_ID` value is permanently bound to the exact byte sequence of its header once distributed; any byte-level change requires bumping to an unused ID (`0x02000002u` or later).
+  - `src/lhal_if/v2/image/display.h` is a **borrowed-handle contract** for pure-C drawing consumers: it intentionally omits a generic pure-C `acquire`/`close` (panel wiring and initialization vary widely). The board/application side owns the concrete display provider and its lifetime, and passes the borrowed `lhal_if_v2_display_handle_t` to C consumers.
+- **ESP-IDF gen5 I2C Stack Note**: On ESP-IDF 5.x, the gen5 I2C driver's NACK path (including IDF error logging) consumes ~4.4 KB of stack, exceeding the default `app_main` stack (3584 B). Set `CONFIG_ESP_MAIN_TASK_STACK_SIZE >= 6144` or invoke I2C from a task with at least 6 KB stack.
 
 ## Minimal Example
 
