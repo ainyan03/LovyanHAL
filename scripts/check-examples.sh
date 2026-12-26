@@ -93,3 +93,7 @@ if [ "$fail" -ne 0 ]; then
     printf 'Failed: %s\n' "${failed_list[@]}" >&2
     exit 1
 fi
+if [ "$pass" -eq 0 ]; then
+    echo "Error: no example matched filters: ${FILTERS[*]:-<all>}" >&2
+    exit 1
+fi
