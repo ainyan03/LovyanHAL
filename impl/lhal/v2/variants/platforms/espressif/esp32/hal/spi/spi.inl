@@ -11,6 +11,7 @@
 
 #include <driver/gpio.h>
 #include <esp_heap_caps.h>
+#include <esp_idf_version.h>
 #include <esp_intr_alloc.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -181,8 +182,10 @@ inline bool isCallerPinnedToCore(int want_core)
 #if defined(CONFIG_FREERTOS_SMP) && CONFIG_FREERTOS_SMP
     const UBaseType_t mask = ::vTaskCoreAffinityGet(nullptr);
     return mask == (static_cast<UBaseType_t>(1u) << want_core);
-#else
+#elif defined(ESP_IDF_VERSION) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 2, 0)
     return ::xTaskGetCoreID(nullptr) == want_core;
+#else
+    return ::xTaskGetAffinity(nullptr) == want_core;
 #endif
 }
 
@@ -532,8 +535,12 @@ result_t<void> Bus_esp32::_regFillQueue(bool have_prefetched, data::detail::DmaL
         auto lease     = use_prefetched ? prefetched : data::detail::SourceZeroCopy::acquireDmaLease(*st->tx_src, cap);
         use_prefetched = false;
         if (lease.ptr != nullptr && lease.len > 0 && lease.len <= cap && txLeaseIsDmaCapable(lease.ptr, lease.len)) {
+#ifdef DMA_DESCRIPTOR_BUFFER_MAX_SIZE_4B_ALIGNED
             constexpr size_t kMaxDesc = DMA_DESCRIPTOR_BUFFER_MAX_SIZE_4B_ALIGNED;
-            const size_t desc_need    = (lease.len + kMaxDesc - 1u) / kMaxDesc;
+#else
+            constexpr size_t kMaxDesc = DMA_DESCRIPTOR_BUFFER_MAX_SIZE & ~static_cast<size_t>(3u);
+#endif
+            const size_t desc_need = (lease.len + kMaxDesc - 1u) / kMaxDesc;
             if (desc_need == 0u || desc_need > RegState::kMaxDescs) {
                 data::detail::SourceZeroCopy::releaseDmaLease(*st->tx_src, lease, false);
                 return lhal::v2::make_unexpected(error::error_t::OUT_OF_RESOURCE);
