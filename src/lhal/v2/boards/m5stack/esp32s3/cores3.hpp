@@ -3,8 +3,11 @@
 
 #include "../i2c_util.hpp"
 
+#include <lhal/v2/hal/audio/audio.hpp>
 #include <lhal/v2/hal/bus/bus_view.hpp>
 #include <lhal/v2/hal/display/display.hpp>
+#include <lhal/v2/drivers/audio/aw88298.hpp>
+#include <lhal/v2/drivers/audio/es7210.hpp>
 #include <lhal/v2/drivers/display/ili9342e.hpp>
 #include <lhal/v2/hal/i2c/c_abi_adapter.hpp>
 #include <lhal/v2/drivers/touch/ft6336u.hpp>
@@ -76,6 +79,12 @@ public:
         if (brightness_.valid()) {
             (void)brightness_.setLevel(0u);
         }
+        aw88298_.end();
+        es7210_.end();
+        audio_out_device_.end();
+        audio_in_device_.end();
+        audio_out_       = {};
+        audio_in_        = {};
         brightness_      = {};
         backlight_token_ = 0u;
         backlight_level_ = 0u;
@@ -91,8 +100,8 @@ public:
         pmic_kind_          = PmicKind::Unknown;
         panel_kind_         = PanelKind::Unknown;
         panel_probe_failed_ = false;
-        panel_state_ = touch_state_ = SlotState::NotStarted;
-        last_error_[0]              = 0;
+        panel_state_ = touch_state_ = audio_out_state_ = audio_in_state_ = SlotState::NotStarted;
+        last_error_[0]                                                   = 0;
     }
 
 private:
@@ -110,6 +119,27 @@ private:
     bool touch_int_ok_ = false;
     bus::OwnedBus<spi::BusHandle> spi_bus_{};
     display::PortableSpiDisplay display_device_{};
+    audio::I2sDuplexCoordinator audio_coord_{false};
+    audio::I2sAudioOut audio_out_device_{};
+    audio::I2sAudioIn audio_in_device_{};
+    drivers::audio::Aw88298 aw88298_{};
+    drivers::audio::Es7210 es7210_{};
+
+    static lhal_if_v2_status_t opSetSpeakerPa(void* ctx, bool on) noexcept
+    {
+        auto* self = static_cast<CoreS3*>(ctx);
+        if (self == nullptr || !self->i2c_bus_.valid()) {
+            return LHAL_IF_V2_CLOSED;
+        }
+        i2c::MasterAccessor aw{self->i2c_bus_.handle(), i2c::MasterAccessConfig{}.setAddress(0x58).setFreq(400000)};
+        const auto res = aw.modifyRegister8(0x02u, on ? 0x00u : 0x04u, on ? 0x04u : 0x00u);
+        return res.has_value() ? LHAL_IF_V2_OK : static_cast<lhal_if_v2_status_t>(res.error());
+    }
+
+    static void opDelayMs(void* /*ctx*/, uint32_t ms) noexcept
+    {
+        runtime::delayMs(ms);
+    }
 
     static lhal_if_v2_status_t opSetBacklightLevel(void* ctx, uint64_t token, uint16_t level) noexcept
     {
@@ -255,6 +285,49 @@ private:
         touch_state_ = initTouch(hal) ? SlotState::Ready : SlotState::Failed;
         panel_state_ = (!panel_probe_failed_ && initDisplay()) ? SlotState::Ready : SlotState::Failed;
         if (panel_state_ == SlotState::Ready) display_ = display_device_.handle();
+        initAudio(hal);
+    }
+
+    void initAudio(Hal& hal)
+    {
+        const auto i2s_cfg = i2s::BusConfig{}.setPinMclk(0).setPinBclk(34).setPinWs(33).setPinDout(13).setPinDin(14);
+        const lhal_if::v2::I2cHandle i2c_h = i2c_bus_.handle();
+
+        audio::I2sAudioOutConfig out_cfg{};
+        out_cfg.default_format = {16000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+        out_cfg.coordinator    = &audio_coord_;
+        drivers::audio::Aw88298Config aw_cfg{};
+        aw_cfg.i2c_addr       = drivers::audio::Aw88298::kDefaultAddr;
+        aw_cfg.freq_hz        = 400000u;
+        aw_cfg.hooks.set_pa   = &CoreS3::opSetSpeakerPa;
+        aw_cfg.hooks.delay_ms = &CoreS3::opDelayMs;
+        aw_cfg.hooks.ctx      = this;
+        if (audio_out_device_.begin(hal.I2S, i2s_cfg, out_cfg) == LHAL_IF_V2_OK &&
+            aw88298_.begin(i2c_h, audio_out_device_.handle(), aw_cfg) == LHAL_IF_V2_OK) {
+            audio_out_       = aw88298_.handle();
+            audio_out_state_ = SlotState::Ready;
+        } else {
+            audio_out_device_.end();
+            audio_out_state_ = SlotState::Failed;
+        }
+
+        audio::I2sAudioInConfig in_cfg{};
+        in_cfg.default_format = {16000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+        in_cfg.coordinator    = &audio_coord_;
+        drivers::audio::Es7210Config es_cfg{};
+        es_cfg.i2c_addr       = drivers::audio::Es7210::kDefaultAddr;
+        es_cfg.freq_hz        = 400000u;
+        es_cfg.mic_mask       = 0x03u;
+        es_cfg.hooks.delay_ms = &CoreS3::opDelayMs;
+        es_cfg.hooks.ctx      = this;
+        if (audio_in_device_.begin(hal.I2S, i2s_cfg, in_cfg) == LHAL_IF_V2_OK &&
+            es7210_.begin(i2c_h, audio_in_device_.handle(), es_cfg) == LHAL_IF_V2_OK) {
+            audio_in_       = es7210_.handle();
+            audio_in_state_ = SlotState::Ready;
+        } else {
+            audio_in_device_.end();
+            audio_in_state_ = SlotState::Failed;
+        }
     }
 
     static bool readTouchIntActive(void* ctx) noexcept

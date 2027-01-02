@@ -1,10 +1,16 @@
 # External IC drivers
 
-Drivers for ICs outside the microcontroller, by function: `display/` and `touch/`.
-Shared machinery stays in `hal/display/` and `hal/input/`, and the wiring of a product in `boards/`.
+Drivers for ICs outside the microcontroller, by function: `audio/`, `display/`, and `touch/`.
+Shared machinery stays in `hal/audio/`, `hal/display/`, and `hal/input/`, and the wiring of a product in `boards/`.
+Drivers under `audio/` depend strictly on `lhal_if/v2/` and standard C++17 headers so they can be packaged separately.
 
 | IC | Header | Tried on |
 |---|---|---|
+| AW8737A | `audio/aw8737a.hpp` | host tests |
+| AW88298 | `audio/aw88298.hpp` | hardware (CoreS3) |
+| ES7210 | `audio/es7210.hpp` | hardware (CoreS3, Tab5, CoreP4X) |
+| ES8311 | `audio/es8311.hpp` | hardware (CoreP4X external MCLK, StopWatch MclkFromBclk) |
+| ES8388 | `audio/es8388.hpp` | hardware (Tab5) |
 | CO5300 | `display/co5300.hpp` | hardware |
 | ILI9342E | `display/ili9342e.hpp` | hardware |
 | ST7789 (identification only) | `display/st7789.hpp` | host tests |

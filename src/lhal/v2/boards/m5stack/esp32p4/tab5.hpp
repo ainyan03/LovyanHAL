@@ -8,9 +8,12 @@
 #include "dpi_vsync.hpp"
 #include "tab5_panels.hpp"
 
+#include <lhal/v2/hal/audio/audio.hpp>
 #include <lhal/v2/hal/bus/bus_view.hpp>
 #include <lhal/v2/hal/display/display.hpp>
 #include <lhal/v2/hal/i2c/c_abi_adapter.hpp>
+#include <lhal/v2/drivers/audio/es7210.hpp>
+#include <lhal/v2/drivers/audio/es8388.hpp>
 #include <lhal/v2/drivers/touch/gt911.hpp>
 #include <lhal/v2/drivers/touch/st7123.hpp>
 #include <lhal/v2/hal/runtime/runtime.hpp>
@@ -52,6 +55,7 @@ public:
     static constexpr uint8_t kPi4ioRegIoDir          = 0x03u;
     static constexpr uint8_t kPi4ioRegOutState       = 0x05u;
     static constexpr uint8_t kPi4ioRegOutHighZ       = 0x07u;
+    static constexpr uint8_t kPi4ioMaskSpkEn         = 0x02u;  // bit1 = SPK_EN
     static constexpr uint8_t kPi4ioMaskLcdTpRst      = 0x30u;  // bit4 = LCD_RST, bit5 = TP_RST
     static constexpr uint32_t kI2cFreqHz             = 100000u;
     static constexpr uint32_t kTouchFreqHz           = 400000u;
@@ -174,6 +178,7 @@ public:
             display_ = display_device_.handle();
         }
         touch_state_ = initTouch() ? SlotState::Ready : SlotState::Failed;
+        initAudio(hal);
         return {};
     }
 
@@ -182,6 +187,12 @@ public:
         if (brightness_.valid()) {
             (void)brightness_.setLevel(0u);
         }
+        es8388_.end();
+        es7210_.end();
+        audio_out_device_.end();
+        audio_in_device_.end();
+        audio_out_  = {};
+        audio_in_   = {};
         brightness_ = {};
         backlight_dev_.end();
         touch_handle_ = {};
@@ -204,8 +215,8 @@ public:
         board_id_       = kBoardIdUnknown;
         pmic_kind_      = PmicKind::Unknown;
         panel_kind_     = PanelKind::Unknown;
-        panel_state_ = touch_state_ = SlotState::NotStarted;
-        last_error_[0]              = 0;
+        panel_state_ = touch_state_ = audio_out_state_ = audio_in_state_ = SlotState::NotStarted;
+        last_error_[0]                                                   = 0;
     }
 
 private:
@@ -270,6 +281,76 @@ private:
     display::CpuBlitter cpu_blitter_{};
     std::optional<display::FallbackBlitter> blitter_{};
     EspLcdDisplay display_device_{};
+    audio::I2sDuplexCoordinator audio_coord_{false};
+    audio::I2sAudioOut audio_out_device_{};
+    audio::I2sAudioIn audio_in_device_{};
+    drivers::audio::Es8388 es8388_{};
+    drivers::audio::Es7210 es7210_{};
+
+    static lhal_if_v2_status_t opSetSpeakerPa(void* ctx, bool on) noexcept
+    {
+        auto* self = static_cast<Tab5*>(ctx);
+        if (self == nullptr || !self->i2c_bus_.valid()) return LHAL_IF_V2_CLOSED;
+        i2c::MasterAccessor pi4io1{self->i2c_bus_.handle(),
+                                   i2c::MasterAccessConfig{}.setAddress(kAddrPi4io1).setFreq(kTouchFreqHz)};
+        const auto res =
+            pi4io1.modifyRegister8(kPi4ioRegOutState, on ? 0x00u : kPi4ioMaskSpkEn, on ? kPi4ioMaskSpkEn : 0x00u);
+        return res.has_value() ? LHAL_IF_V2_OK : static_cast<lhal_if_v2_status_t>(res.error());
+    }
+
+    static void opDelayMs(void* /*ctx*/, uint32_t ms) noexcept
+    {
+        runtime::delayMs(ms);
+    }
+
+    void initAudio(Hal& hal)
+    {
+        // Ensure SPK_EN (PI4IO #1 bit 1) is push-pull output LOW before codec init.
+        i2c::MasterAccessor pi4io1{i2c_bus_.handle(),
+                                   i2c::MasterAccessConfig{}.setAddress(kAddrPi4io1).setFreq(kI2cFreqHz)};
+        (void)pi4io1.modifyRegister8(kPi4ioRegOutState, kPi4ioMaskSpkEn, 0x00u);
+        (void)pi4io1.modifyRegister8(kPi4ioRegOutHighZ, kPi4ioMaskSpkEn, 0x00u);
+        (void)pi4io1.modifyRegister8(kPi4ioRegIoDir, 0x00u, kPi4ioMaskSpkEn);
+
+        const auto i2s_cfg = i2s::BusConfig{}.setPinMclk(30).setPinBclk(27).setPinWs(29).setPinDout(26).setPinDin(28);
+        const lhal_if::v2::I2cHandle i2c_h = i2c_bus_.handle();
+
+        audio::I2sAudioOutConfig out_cfg{};
+        out_cfg.default_format = {16000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+        out_cfg.coordinator    = &audio_coord_;
+        drivers::audio::Es8388Config es8388_cfg{};
+        es8388_cfg.i2c_addr       = drivers::audio::Es8388::kDefaultAddr0;
+        es8388_cfg.freq_hz        = kTouchFreqHz;
+        es8388_cfg.hooks.set_pa   = &Tab5::opSetSpeakerPa;
+        es8388_cfg.hooks.delay_ms = &Tab5::opDelayMs;
+        es8388_cfg.hooks.ctx      = this;
+        if (audio_out_device_.begin(hal.I2S, i2s_cfg, out_cfg) == LHAL_IF_V2_OK &&
+            es8388_.begin(i2c_h, audio_out_device_.handle(), {}, es8388_cfg) == LHAL_IF_V2_OK) {
+            audio_out_       = es8388_.audioOutHandle();
+            audio_out_state_ = SlotState::Ready;
+        } else {
+            audio_out_device_.end();
+            audio_out_state_ = SlotState::Failed;
+        }
+
+        audio::I2sAudioInConfig in_cfg{};
+        in_cfg.default_format = {16000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+        in_cfg.coordinator    = &audio_coord_;
+        drivers::audio::Es7210Config es7210_cfg{};
+        es7210_cfg.i2c_addr       = drivers::audio::Es7210::kDefaultAddr;
+        es7210_cfg.freq_hz        = kTouchFreqHz;
+        es7210_cfg.mic_mask       = 0x03u;
+        es7210_cfg.hooks.delay_ms = &Tab5::opDelayMs;
+        es7210_cfg.hooks.ctx      = this;
+        if (audio_in_device_.begin(hal.I2S, i2s_cfg, in_cfg) == LHAL_IF_V2_OK &&
+            es7210_.begin(i2c_h, audio_in_device_.handle(), es7210_cfg) == LHAL_IF_V2_OK) {
+            audio_in_       = es7210_.handle();
+            audio_in_state_ = SlotState::Ready;
+        } else {
+            audio_in_device_.end();
+            audio_in_state_ = SlotState::Failed;
+        }
+    }
 
     void releaseDisplayResources() noexcept
     {

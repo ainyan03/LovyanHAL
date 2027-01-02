@@ -28,6 +28,7 @@
 #include <lhal/v2/hal/data/waiting_fifo.hpp>
 #include <lhal/v2/hal/display/strip_session.hpp>
 #include <lhal/v2/hal/input/touch.hpp>
+#include <lhal/v2/drivers/audio/audio.hpp>
 #include <lhal/v2/drivers/touch/gt911.hpp>
 #include <lhal/v2/drivers/touch/st7123.hpp>
 #include <lhal/v2/drivers/touch/xpt2046.hpp>

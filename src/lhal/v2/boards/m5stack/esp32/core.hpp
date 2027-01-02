@@ -7,6 +7,7 @@
 #include <lhal/v2/hal/display/display.hpp>
 #include <lhal/v2/drivers/display/ili9342e.hpp>
 #include <lhal/v2/hal/runtime/runtime.hpp>
+#include <lhal/v2/variants/frameworks/espidf/hal/audio/esp_dac_audio.hpp>
 #include <lhal/v2/variants/frameworks/espidf/hal/display/esp_ledc_backlight.hpp>
 
 #include <cstdio>
@@ -250,6 +251,10 @@ public:
         if (brightness_.valid()) {
             (void)brightness_.setLevel(0u);
         }
+#if defined(LHAL_V2_HAS_ESP_DAC_AUDIO)
+        dac_audio_out_.end();
+#endif
+        audio_out_  = {};
         brightness_ = {};
         backlight_dev_.end();
         display_ = {};
@@ -261,8 +266,8 @@ public:
         panel_kind_         = PanelKind::Unknown;
         panel_probe_failed_ = false;
         ips_panel_          = false;
-        panel_state_ = touch_state_ = SlotState::NotStarted;
-        last_error_[0]              = 0;
+        panel_state_ = touch_state_ = audio_out_state_ = SlotState::NotStarted;
+        last_error_[0]                                 = 0;
     }
 
 private:
@@ -290,6 +295,9 @@ private:
     bus::OwnedBus<spi::BusHandle> spi_bus_{};
     BacklightProvider backlight_dev_{};
     display::PortableSpiDisplay display_device_{};
+#if defined(LHAL_V2_HAS_ESP_DAC_AUDIO)
+    variants::frameworks::espidf::audio::EspDacAudioOut dac_audio_out_{};
+#endif
 
     result_t<void> preparePowerAndIdentify(Hal& hal)
     {
@@ -371,6 +379,17 @@ private:
             display_ = display_device_.handle();
         }
         touch_state_ = SlotState::NotStarted;
+#if defined(LHAL_V2_HAS_ESP_DAC_AUDIO)
+        variants::frameworks::espidf::audio::EspDacAudioOutConfig dac_cfg{};
+        dac_cfg.dac_channel    = 0u;  // GPIO 25 internal speaker DAC
+        dac_cfg.default_format = {22050u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 1u, 0u};
+        if (dac_audio_out_.begin(dac_cfg) == LHAL_IF_V2_OK) {
+            audio_out_       = dac_audio_out_.handle();
+            audio_out_state_ = SlotState::Ready;
+        } else {
+            audio_out_state_ = SlotState::Failed;
+        }
+#endif
     }
 
     bool initDisplay()

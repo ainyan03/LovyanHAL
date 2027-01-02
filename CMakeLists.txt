@@ -47,6 +47,12 @@ if(COMMAND idf_component_register)
         set(lhal_ledc_req "")
     endif()
 
+    if("___idf_esp_driver_dac" IN_LIST lhal_component_targets)
+        set(lhal_dac_req esp_driver_dac)
+    else()
+        set(lhal_dac_req "")
+    endif()
+
     set(lhal_display_req "")
     # Exposing esp_lcd also changes the default SPI display implementation.
     idf_build_get_property(lhal_idf_target IDF_TARGET)
@@ -66,7 +72,7 @@ if(COMMAND idf_component_register)
             "src/lovyan_hal/v2/remote.cpp"
         INCLUDE_DIRS "src"
         PRIV_INCLUDE_DIRS "impl"
-        REQUIRES esp_timer ${lhal_gpio_req} ${lhal_i2c_req} ${lhal_spi_req} ${lhal_uart_req} ${lhal_i2s_req} ${lhal_arduino_req} ${lhal_tinyusb_req} ${lhal_usb_jtag_req} ${lhal_ledc_req} ${lhal_display_req}
+        REQUIRES esp_timer ${lhal_gpio_req} ${lhal_i2c_req} ${lhal_spi_req} ${lhal_uart_req} ${lhal_i2s_req} ${lhal_arduino_req} ${lhal_tinyusb_req} ${lhal_usb_jtag_req} ${lhal_ledc_req} ${lhal_dac_req} ${lhal_display_req}
     )
     target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
 elseif(TARGET pico_stdlib)

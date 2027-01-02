@@ -4,9 +4,12 @@
 #include "../i2c_util.hpp"
 #include "dpi_vsync.hpp"
 
+#include <lhal/v2/hal/audio/audio.hpp>
 #include <lhal/v2/hal/bus/bus_view.hpp>
 #include <lhal/v2/hal/display/display.hpp>
 #include <lhal/v2/hal/i2c/c_abi_adapter.hpp>
+#include <lhal/v2/drivers/audio/es7210.hpp>
+#include <lhal/v2/drivers/audio/es8311.hpp>
 #include <lhal/v2/drivers/touch/cst3530.hpp>
 #include <lhal/v2/variants/frameworks/espidf/hal/display/esp_lcd_display.hpp>
 #include <lhal/v2/variants/frameworks/espidf/hal/display/esp_ppa_blitter.hpp>
@@ -98,6 +101,7 @@ public:
         touch_state_ = initTouch(hal) ? SlotState::Ready : SlotState::Failed;
         panel_state_ = initDisplay(options) ? SlotState::Ready : SlotState::Failed;
         if (panel_state_ == SlotState::Ready) display_ = display_device_.handle();
+        initAudio(hal);
         return {};
     }
 
@@ -106,6 +110,12 @@ public:
         if (brightness_.valid()) {
             (void)brightness_.setLevel(0u);
         }
+        es8311_.end();
+        es7210_.end();
+        audio_out_device_.end();
+        audio_in_device_.end();
+        audio_out_       = {};
+        audio_in_        = {};
         brightness_      = {};
         backlight_token_ = 0u;
         backlight_level_ = 0u;
@@ -119,8 +129,8 @@ public:
         board_id_    = kBoardIdUnknown;
         pmic_kind_   = PmicKind::Unknown;
         panel_kind_  = PanelKind::Unknown;
-        panel_state_ = touch_state_ = SlotState::NotStarted;
-        last_error_[0]              = 0;
+        panel_state_ = touch_state_ = audio_out_state_ = audio_in_state_ = SlotState::NotStarted;
+        last_error_[0]                                                   = 0;
     }
 
 private:
@@ -150,6 +160,89 @@ private:
     display::CpuBlitter cpu_blitter_{};
     std::optional<display::FallbackBlitter> blitter_{};
     EspLcdDisplay display_device_{};
+    audio::I2sDuplexCoordinator audio_coord_{false};
+    audio::I2sAudioOut audio_out_device_{};
+    audio::I2sAudioIn audio_in_device_{};
+    drivers::audio::Es8311 es8311_{};
+    drivers::audio::Es7210 es7210_{};
+
+    static lhal_if_v2_status_t opSetAudioRail(void* ctx, bool on) noexcept
+    {
+        auto* self = static_cast<CoreP4X*>(ctx);
+        if (self == nullptr || !self->i2c_bus_.valid()) return LHAL_IF_V2_CLOSED;
+        if (!on) return LHAL_IF_V2_OK;  // Shared between ES8311 and ES7210; keep rail enabled.
+        i2c::MasterAccessor ioe1{self->i2c_bus_.handle(), i2c::MasterAccessConfig{}.setAddress(0x4F).setFreq(100000)};
+        auto res = ioe1.modifyRegister8(0x13u, 0x01u, 0x00u);                  // G1 push-pull
+        if (res.has_value()) res = ioe1.modifyRegister8(0x03u, 0x00u, 0x01u);  // G1 output
+        if (res.has_value()) res = ioe1.modifyRegister8(0x05u, 0x00u, 0x01u);  // G1 HIGH
+        return res.has_value() ? LHAL_IF_V2_OK : static_cast<lhal_if_v2_status_t>(res.error());
+    }
+
+    static lhal_if_v2_status_t opSetSpeakerPa(void* ctx, bool on) noexcept
+    {
+        auto* self = static_cast<CoreP4X*>(ctx);
+        if (self == nullptr || !self->i2c_bus_.valid()) return LHAL_IF_V2_CLOSED;
+        i2c::MasterAccessor ioe1{self->i2c_bus_.handle(), i2c::MasterAccessConfig{}.setAddress(0x4F).setFreq(100000)};
+        auto res = ioe1.modifyRegister8(0x13u, 0x04u, 0x00u);                  // G3 push-pull
+        if (res.has_value()) res = ioe1.modifyRegister8(0x03u, 0x00u, 0x04u);  // G3 output
+        if (res.has_value()) res = ioe1.modifyRegister8(0x05u, on ? 0x00u : 0x04u, on ? 0x04u : 0x00u);
+        return res.has_value() ? LHAL_IF_V2_OK : static_cast<lhal_if_v2_status_t>(res.error());
+    }
+
+    static void opDelayMs(void* /*ctx*/, uint32_t ms) noexcept
+    {
+        runtime::delayMs(ms);
+    }
+
+    void initAudio(Hal& hal)
+    {
+        const auto i2s_cfg = i2s::BusConfig{}.setPinMclk(2).setPinBclk(6).setPinWs(4).setPinDout(3).setPinDin(5);
+        const lhal_if::v2::I2cHandle i2c_h = i2c_bus_.handle();
+
+        (void)opSetSpeakerPa(this, false);
+        audio::I2sAudioOutConfig out_cfg{};
+        out_cfg.default_format = {24000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+        out_cfg.coordinator    = &audio_coord_;
+        drivers::audio::Es8311Config es8311_cfg{};
+        es8311_cfg.i2c_addr          = drivers::audio::Es8311::kDefaultAddr0;
+        es8311_cfg.freq_hz           = 100000u;
+        es8311_cfg.clock_source      = drivers::audio::Es8311ClockSource::ExternalMclk;
+        es8311_cfg.keep_rail_powered = true;
+        es8311_cfg.rail_settle_ms    = 20u;
+        es8311_cfg.hooks.set_rail    = &CoreP4X::opSetAudioRail;
+        es8311_cfg.hooks.set_pa      = &CoreP4X::opSetSpeakerPa;
+        es8311_cfg.hooks.delay_ms    = &CoreP4X::opDelayMs;
+        es8311_cfg.hooks.ctx         = this;
+        if (audio_out_device_.begin(hal.I2S, i2s_cfg, out_cfg) == LHAL_IF_V2_OK &&
+            es8311_.begin(i2c_h, audio_out_device_.handle(), {}, es8311_cfg) == LHAL_IF_V2_OK) {
+            audio_out_       = es8311_.audioOutHandle();
+            audio_out_state_ = SlotState::Ready;
+        } else {
+            audio_out_device_.end();
+            audio_out_state_ = SlotState::Failed;
+        }
+
+        audio::I2sAudioInConfig in_cfg{};
+        in_cfg.default_format = {24000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+        in_cfg.coordinator    = &audio_coord_;
+        drivers::audio::Es7210Config es7210_cfg{};
+        es7210_cfg.i2c_addr          = drivers::audio::Es7210::kDefaultAddr;
+        es7210_cfg.freq_hz           = 100000u;
+        es7210_cfg.mic_mask          = 0x0Fu;
+        es7210_cfg.keep_rail_powered = true;
+        es7210_cfg.rail_settle_ms    = 20u;
+        es7210_cfg.hooks.set_rail    = &CoreP4X::opSetAudioRail;
+        es7210_cfg.hooks.delay_ms    = &CoreP4X::opDelayMs;
+        es7210_cfg.hooks.ctx         = this;
+        if (audio_in_device_.begin(hal.I2S, i2s_cfg, in_cfg) == LHAL_IF_V2_OK &&
+            es7210_.begin(i2c_h, audio_in_device_.handle(), es7210_cfg) == LHAL_IF_V2_OK) {
+            audio_in_       = es7210_.handle();
+            audio_in_state_ = SlotState::Ready;
+        } else {
+            audio_in_device_.end();
+            audio_in_state_ = SlotState::Failed;
+        }
+    }
 
     void releaseDisplayResources() noexcept
     {

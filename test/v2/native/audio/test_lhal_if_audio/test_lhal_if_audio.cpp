@@ -943,6 +943,85 @@ TEST(AudioReviewFixes, HalfDuplexOnDemandRejectsPreOpenedBusAndFencesUnlockFault
     EXPECT_TRUE(stopped);
 }
 
+TEST(AudioReviewFixes, FullDuplexSharedOwnedBusBothStopOrdersAndRecovery)
+{
+    static int created_count = 0;
+    created_count            = 0;
+    auto factory             = [](const bus::LocalResourceContext&,
+                      const i2s::IBusConfig& cfg) -> result_t<std::unique_ptr<i2s::IBus>> {
+        ++created_count;
+        auto b = std::unique_ptr<FakeI2sBus>(new (std::nothrow) FakeI2sBus());
+        if (!b) return make_unexpected(error::error_t::OUT_OF_RESOURCE);
+        b->_config_override = cfg;
+        b->applyConfigOverride();
+        return std::unique_ptr<i2s::IBus>(std::move(b));
+    };
+
+    bus::LocalBackend backend;
+    bus::LocalPortableProvider<i2s::BusTraits> provider{factory};
+    backend.registerPortableProvider(provider);
+    i2s::BusView i2s_view{&backend};
+
+    const auto bus_cfg = i2s::BusConfig{}.setPinMclk(0).setPinBclk(34).setPinWs(33).setPinDout(13).setPinDin(14);
+    I2sDuplexCoordinator coord{false};  // Full-duplex shared I2S
+
+    I2sAudioOut out;
+    I2sAudioIn in;
+    I2sAudioOutConfig out_cfg{};
+    out_cfg.coordinator = &coord;
+    I2sAudioInConfig in_cfg{};
+    in_cfg.coordinator = &coord;
+    ASSERT_EQ(out.begin(i2s_view, bus_cfg, out_cfg), LHAL_IF_V2_OK);
+    ASSERT_EQ(in.begin(i2s_view, bus_cfg, in_cfg), LHAL_IF_V2_OK);
+
+    auto oh = out.handle();
+    auto ih = in.handle();
+    const lhal_if_v2_audio_format_t st16{16000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+    const lhal_if_v2_audio_format_t st44{44100u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 2u, 0u};
+
+    // Start TX first, then RX -> single shared bus created; mismatching rate rejected.
+    ASSERT_EQ(oh.start(st16), LHAL_IF_V2_OK);
+    EXPECT_EQ(created_count, 1);
+    EXPECT_EQ(ih.start(st44), LHAL_IF_V2_INVALID_STATE);
+    ASSERT_EQ(ih.start(st16), LHAL_IF_V2_OK);
+    EXPECT_EQ(created_count, 1);
+
+    // Stop TX first while RX stays alive and readable.
+    bool stopped = false;
+    ASSERT_EQ(oh.stop(&stopped), LHAL_IF_V2_OK);
+    EXPECT_TRUE(stopped);
+    EXPECT_FALSE(coord.hasPendingSharedClose());
+    size_t rf = 0u;
+    EXPECT_EQ(ih.readableFrames(rf), LHAL_IF_V2_OK);
+    ASSERT_EQ(ih.stop(&stopped), LHAL_IF_V2_OK);
+    EXPECT_TRUE(stopped);
+
+    // Start RX first, then TX, stop RX first -> TX stays alive; new bus acquired next cycle.
+    ASSERT_EQ(ih.start(st44), LHAL_IF_V2_OK);
+    EXPECT_EQ(created_count, 2);
+    ASSERT_EQ(oh.start(st44), LHAL_IF_V2_OK);
+    EXPECT_EQ(created_count, 2);
+    ASSERT_EQ(ih.stop(&stopped), LHAL_IF_V2_OK);
+    EXPECT_TRUE(stopped);
+    size_t wf = 0u;
+    EXPECT_EQ(oh.writableFrames(wf), LHAL_IF_V2_OK);
+    ASSERT_EQ(oh.stop(&stopped), LHAL_IF_V2_OK);
+    EXPECT_TRUE(stopped);
+
+    // Wiring mismatch with active shared bus is rejected cleanly.
+    I2sAudioIn other_in;
+    const auto other_cfg = i2s::BusConfig{}.setPinMclk(0).setPinBclk(1).setPinWs(2).setPinDout(3).setPinDin(4);
+    ASSERT_EQ(other_in.begin(i2s_view, other_cfg, in_cfg), LHAL_IF_V2_OK);
+    ASSERT_EQ(oh.start(st16), LHAL_IF_V2_OK);
+    EXPECT_EQ(other_in.handle().start(st16), LHAL_IF_V2_INVALID_ARGUMENT);
+    ASSERT_EQ(oh.stop(&stopped), LHAL_IF_V2_OK);
+    EXPECT_TRUE(stopped);
+
+    out.end();
+    in.end();
+    other_in.end();
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
