@@ -3,11 +3,13 @@
 
 #include "../i2c_util.hpp"
 
+#include <lhal/v2/hal/audio/audio.hpp>
 #include <lhal/v2/hal/bus/bus_view.hpp>
 #include <lhal/v2/hal/display/aligned_framebuffer.hpp>
 #include <lhal/v2/hal/display/display.hpp>
 #include <lhal/v2/hal/display/setup_table.hpp>
 #include <lhal/v2/hal/i2c/c_abi_adapter.hpp>
+#include <lhal/v2/drivers/audio/es8311.hpp>
 #include <lhal/v2/drivers/display/co5300.hpp>
 #include <lhal/v2/drivers/touch/cst820.hpp>
 #include <lhal/v2/drivers/touch/cst9217.hpp>
@@ -222,6 +224,7 @@ public:
         if (panel_state_ == SlotState::Ready) {
             brightness_ = panel_.brightnessHandle();
         }
+        initAudio(hal);
         return {};
     }
 
@@ -230,6 +233,11 @@ public:
         if (brightness_.valid()) {
             (void)brightness_.setLevel(0u);
         }
+        es8311_.end();
+        audio_out_device_.end();
+        audio_in_device_.end();
+        audio_out_    = {};
+        audio_in_     = {};
         brightness_   = {};
         touch_handle_ = {};
         display_      = {};
@@ -249,8 +257,8 @@ public:
         board_id_    = kBoardIdUnknown;
         pmic_kind_   = PmicKind::Unknown;
         panel_kind_  = PanelKind::Unknown;
-        panel_state_ = touch_state_ = SlotState::NotStarted;
-        last_error_[0]              = 0;
+        panel_state_ = touch_state_ = audio_out_state_ = audio_in_state_ = SlotState::NotStarted;
+        last_error_[0]                                                   = 0;
     }
 
 private:
@@ -262,8 +270,111 @@ private:
     display::AlignedFramebufferDisplay aligned_fb_{};
     drivers::touch::Cst820Touch touch_cst820_{};
     drivers::touch::Cst9217Touch touch_cst9217_{};
+    audio::I2sDuplexCoordinator audio_coord_{false};
+    audio::I2sAudioOut audio_out_device_{};
+    audio::I2sAudioIn audio_in_device_{};
+    runtime::Mutex audio_mutex_{};
+    drivers::audio::Es8311 es8311_{};
     bool is_cst9217_  = false;
     bool touch_found_ = false;
+
+    static lhal_if_v2_status_t opSetAudioRail(void* ctx, bool on) noexcept
+    {
+        auto* self = static_cast<StopWatch*>(ctx);
+        if (self == nullptr || !self->i2c_bus_.valid()) return LHAL_IF_V2_CLOSED;
+        i2c::MasterAccessor ioe1{self->i2c_bus_.handle(),
+                                 i2c::MasterAccessConfig{}.setAddress(kAddrIoe1).setFreq(kI2cFreqHz)};
+        // M5IOE1_G3 (bit 2 of reg 0x05) enables audio power rail.
+        const auto res =
+            retryMcuSlaveI2c([&] { return ioe1.modifyRegister8(0x05u, on ? 0x00u : 0x04u, on ? 0x04u : 0x00u); });
+        return res.has_value() ? LHAL_IF_V2_OK : static_cast<lhal_if_v2_status_t>(res.error());
+    }
+
+    static lhal_if_v2_status_t opSetAudioPa(void* ctx, bool on) noexcept
+    {
+        auto* self = static_cast<StopWatch*>(ctx);
+        if (self == nullptr || !self->i2c_bus_.valid()) return LHAL_IF_V2_CLOSED;
+        i2c::MasterAccessor ioe1{self->i2c_bus_.handle(),
+                                 i2c::MasterAccessConfig{}.setAddress(kAddrIoe1).setFreq(kI2cFreqHz)};
+        // M5IOE1_G10 (bit 1 of reg 0x06) enables speaker PA.
+        const auto res =
+            retryMcuSlaveI2c([&] { return ioe1.modifyRegister8(0x06u, on ? 0x00u : 0x02u, on ? 0x02u : 0x00u); });
+        return res.has_value() ? LHAL_IF_V2_OK : static_cast<lhal_if_v2_status_t>(res.error());
+    }
+
+    static void opDelayMs(void* /*ctx*/, uint32_t ms) noexcept
+    {
+        runtime::delayMs(ms);
+    }
+
+    static bool opLockAudio(void* ctx) noexcept
+    {
+        auto* self = static_cast<StopWatch*>(ctx);
+        if (self == nullptr) return false;
+        return self->audio_mutex_.lock(5000u).has_value();
+    }
+
+    static void opUnlockAudio(void* ctx) noexcept
+    {
+        auto* self = static_cast<StopWatch*>(ctx);
+        if (self != nullptr) (void)self->audio_mutex_.unlock();
+    }
+
+    void initAudio(Hal& hal)
+    {
+        const auto i2s_cfg = i2s::BusConfig{}.setPinMclk(18).setPinBclk(17).setPinWs(15).setPinDout(21).setPinDin(16);
+        audio::I2sAudioOutConfig out_cfg{};
+        out_cfg.default_format = {16000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 1u, 0u};
+        out_cfg.coordinator    = &audio_coord_;
+        audio::I2sAudioInConfig in_cfg{};
+        in_cfg.default_format = {16000u, LHAL_IF_V2_AUDIO_SAMPLE_FMT_S16_LE, 1u, 0u};
+        in_cfg.coordinator    = &audio_coord_;
+        const bool out_ok     = (audio_out_device_.begin(hal.I2S, i2s_cfg, out_cfg) == LHAL_IF_V2_OK);
+        const bool in_ok      = (audio_in_device_.begin(hal.I2S, i2s_cfg, in_cfg) == LHAL_IF_V2_OK);
+        if (!out_ok && !in_ok) {
+            audio_out_state_ = SlotState::Failed;
+            audio_in_state_  = SlotState::Failed;
+            return;
+        }
+        drivers::audio::Es8311Config cfg{};
+        cfg.i2c_addr                       = drivers::audio::Es8311::kDefaultAddr0;
+        cfg.freq_hz                        = kI2cFreqHz;
+        cfg.clock_source                   = drivers::audio::Es8311ClockSource::MclkFromBclk;
+        cfg.default_dac_centi_db           = 600;  // +6 dB (0xCB)
+        cfg.default_adc_centi_db           = 600;  // +6 dB (0xCB)
+        cfg.adc_pga_gain_code              = 7u;   // +21 dB
+        cfg.adc_hpf_reg1c                  = 0x64u;
+        cfg.keep_rail_powered              = true;
+        cfg.rail_settle_ms                 = 10u;
+        cfg.post_clock_capture_arm         = true;
+        cfg.hooks.set_rail                 = &StopWatch::opSetAudioRail;
+        cfg.hooks.set_pa                   = &StopWatch::opSetAudioPa;
+        cfg.hooks.delay_ms                 = &StopWatch::opDelayMs;
+        cfg.hooks.lock                     = &StopWatch::opLockAudio;
+        cfg.hooks.unlock                   = &StopWatch::opUnlockAudio;
+        cfg.hooks.ctx                      = this;
+        const lhal_if::v2::I2cHandle i2c_h = i2c_bus_.handle();
+        if (es8311_.begin(i2c_h, out_ok ? audio_out_device_.handle() : lhal_if::v2::AudioOutHandle{},
+                          in_ok ? audio_in_device_.handle() : lhal_if::v2::AudioInHandle{}, cfg) == LHAL_IF_V2_OK) {
+            if (out_ok) {
+                audio_out_       = es8311_.audioOutHandle();
+                audio_out_state_ = SlotState::Ready;
+            } else {
+                audio_out_state_ = SlotState::Failed;
+            }
+            if (in_ok) {
+                audio_in_       = es8311_.audioInHandle();
+                audio_in_state_ = SlotState::Ready;
+            } else {
+                audio_in_state_ = SlotState::Failed;
+            }
+        } else {
+            audio_out_device_.end();
+            audio_in_device_.end();
+            audio_out_state_ = SlotState::Failed;
+            audio_in_state_  = SlotState::Failed;
+        }
+    }
 
     result_t<void> preparePower(Hal& hal)
     {

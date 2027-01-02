@@ -48,6 +48,97 @@ public:
         return _half_duplex_exclusive;
     }
 
+    /// Acquires (or reuses for full-duplex pairs) a ref-counted shared I2S bus
+    /// handle over `view`. The caller must pair every OK return with exactly
+    /// one `releaseSharedBus()` after unbinding its accessor.
+    lhal_if_v2_status_t acquireSharedBus(i2s::BusView& view, const i2s::BusConfig& cfg,
+                                         i2s::BusHandle& out_handle) noexcept
+    {
+        out_handle = {};
+        runtime::MutexGuard lock{_mutex};
+        if (_half_duplex_exclusive) {
+            return LHAL_IF_V2_INVALID_STATE;
+        }
+        if (_shared_bus_users == 0u) {
+            if (_pending_shared_close || _shared_bus.valid() || _shared_bus.owned()) {
+                const auto close_rc = _shared_bus.close();
+                if (_shared_bus.owned()) {
+                    _pending_shared_close = true;
+                    return !close_rc.has_value() ? detail::toStatus(close_rc.error()) : LHAL_IF_V2_BUSY;
+                }
+                _pending_shared_close = false;
+                _shared_bus_view      = nullptr;
+            }
+            const auto acq = _shared_bus.acquireOpen(view, cfg);
+            if (!acq.has_value()) {
+                return detail::toStatus(acq.error());
+            }
+            _shared_bus_view  = &view;
+            _shared_bus_cfg   = cfg;
+            _shared_bus_users = 1u;
+            out_handle        = _shared_bus.handle();
+            return LHAL_IF_V2_OK;
+        }
+        if (_pending_shared_close) {
+            return LHAL_IF_V2_BUSY;
+        }
+        if (_shared_bus_view != &view || !sameWiring(_shared_bus_cfg, cfg)) {
+            return LHAL_IF_V2_INVALID_ARGUMENT;
+        }
+        ++_shared_bus_users;
+        out_handle = _shared_bus.handle();
+        return LHAL_IF_V2_OK;
+    }
+
+    /// Releases one reference to the shared full-duplex bus, closing it once
+    /// the last user releases. If close fails with `owned() == true` (e.g.
+    /// external `BUSY`), retains `_shared_bus_users = 1` and
+    /// `_pending_shared_close = true`, and sets `*out_retained = true` under
+    /// the same lock so only that caller retains ownership for retry.
+    lhal_if_v2_status_t releaseSharedBus(bool* out_retained = nullptr) noexcept
+    {
+        if (out_retained != nullptr) {
+            *out_retained = false;
+        }
+        runtime::MutexGuard lock{_mutex};
+        if (_shared_bus_users == 0u) {
+            return LHAL_IF_V2_OK;
+        }
+        if (_shared_bus_users > 1u) {
+            --_shared_bus_users;
+            return LHAL_IF_V2_OK;
+        }
+        lhal_if_v2_status_t st = LHAL_IF_V2_OK;
+        if (_shared_bus.valid() || _shared_bus.owned()) {
+            const auto close_rc = _shared_bus.close();
+            if (!close_rc.has_value()) {
+                st = detail::toStatus(close_rc.error());
+            }
+        }
+        if (_shared_bus.owned()) {
+            _pending_shared_close = true;
+            if (out_retained != nullptr) {
+                *out_retained = true;
+            }
+            return (st != LHAL_IF_V2_OK) ? st : LHAL_IF_V2_BUSY;
+        }
+        _shared_bus_users     = 0u;
+        _pending_shared_close = false;
+        _shared_bus_view      = nullptr;
+        return st;
+    }
+
+    bool hasPendingSharedClose() noexcept
+    {
+        runtime::MutexGuard lock{_mutex};
+        return _pending_shared_close;
+    }
+
+    ~I2sDuplexCoordinator()
+    {
+        (void)_shared_bus.close();
+    }
+
     lhal_if_v2_status_t reserveTx(const lhal_if_v2_audio_format_t& fmt) noexcept
     {
         runtime::MutexGuard lock{_mutex};
@@ -103,12 +194,23 @@ public:
     }
 
 private:
+    static bool sameWiring(const i2s::BusConfig& a, const i2s::BusConfig& b) noexcept
+    {
+        return a.pin_bclk == b.pin_bclk && a.pin_ws == b.pin_ws && a.pin_dout == b.pin_dout && a.pin_din == b.pin_din &&
+               a.pin_mclk == b.pin_mclk && a.role == b.role;
+    }
+
     runtime::Mutex _mutex;
     bool _half_duplex_exclusive       = false;
     bool _tx_active                   = false;
     bool _rx_active                   = false;
     lhal_if_v2_audio_format_t _tx_fmt = {};
     lhal_if_v2_audio_format_t _rx_fmt = {};
+    bus::OwnedBus<i2s::BusHandle> _shared_bus{};
+    i2s::BusView* _shared_bus_view = nullptr;
+    i2s::BusConfig _shared_bus_cfg{};
+    uint32_t _shared_bus_users = 0u;
+    bool _pending_shared_close = false;
 };
 
 struct I2sAudioOutConfig {
@@ -242,6 +344,19 @@ public:
             _pending_close = true;
         }
         if (!faulted && !still_owned) {
+            if (_shared_bus_acquired && _cfg.coordinator != nullptr) {
+                bool retained = false;
+                (void)_cfg.coordinator->releaseSharedBus(&retained);
+                if (retained) {
+                    _pending_close = true;
+                    _running.store(false, std::memory_order_release);
+                    _pending_pa_off     = false;
+                    _owner_task         = nullptr;
+                    _pending_tail_bytes = 0u;
+                    return;
+                }
+                _shared_bus_acquired = false;
+            }
             if (_coord_reserved && _cfg.coordinator != nullptr) {
                 _cfg.coordinator->releaseTx();
                 _coord_reserved = false;
@@ -289,6 +404,7 @@ private:
         _bus_faulted         = false;
         _pa_enabled          = false;
         _coord_reserved      = false;
+        _shared_bus_acquired = false;
         _owner_task          = nullptr;
         _pending_tail_bytes  = 0u;
         _active_format       = {};
@@ -304,6 +420,11 @@ private:
     bool isHalfDuplex() const noexcept
     {
         return _cfg.coordinator != nullptr && _cfg.coordinator->isHalfDuplexExclusive();
+    }
+
+    bool usesSharedFullDuplexBus() const noexcept
+    {
+        return _bus_view != nullptr && _cfg.coordinator != nullptr && !_cfg.coordinator->isHalfDuplexExclusive();
     }
 
     // Releases TX Access, unbinds/closes on-demand bus, and releases the
@@ -334,7 +455,18 @@ private:
             _bus_faulted = true;
             return st != LHAL_IF_V2_OK ? st : LHAL_IF_V2_IO_ERROR;
         }
-        if (_bus_view != nullptr && (_owned_bus.valid() || _owned_bus.owned())) {
+        if (_shared_bus_acquired && _cfg.coordinator != nullptr) {
+            bool retained     = false;
+            const auto rel_st = _cfg.coordinator->releaseSharedBus(&retained);
+            if (rel_st != LHAL_IF_V2_OK && st == LHAL_IF_V2_OK) {
+                st = rel_st;
+            }
+            if (retained) {
+                _pending_close = true;
+                return st != LHAL_IF_V2_OK ? st : LHAL_IF_V2_BUSY;
+            }
+            _shared_bus_acquired = false;
+        } else if (_bus_view != nullptr && (_owned_bus.valid() || _owned_bus.owned())) {
             const auto close_rc = _owned_bus.close();
             if (!close_rc.has_value() && st == LHAL_IF_V2_OK) {
                 st = detail::toStatus(close_rc.error());
@@ -420,7 +552,14 @@ private:
                 return rel_st != LHAL_IF_V2_OK ? rel_st : LHAL_IF_V2_IO_ERROR;
             }
         } else if (self->_pending_close) {
-            if (self->_owned_bus.valid() || self->_owned_bus.owned()) {
+            if (self->_shared_bus_acquired && self->_cfg.coordinator != nullptr) {
+                bool retained     = false;
+                const auto rel_st = self->_cfg.coordinator->releaseSharedBus(&retained);
+                if (retained) {
+                    return rel_st != LHAL_IF_V2_OK ? rel_st : LHAL_IF_V2_BUSY;
+                }
+                self->_shared_bus_acquired = false;
+            } else if (self->_owned_bus.valid() || self->_owned_bus.owned()) {
                 const auto close_rc = self->_owned_bus.close();
                 if (self->_owned_bus.owned()) {
                     return !close_rc.has_value() ? detail::toStatus(close_rc.error()) : LHAL_IF_V2_BUSY;
@@ -442,32 +581,60 @@ private:
         }
 
         if (self->_bus_view != nullptr) {
-            const auto acq = self->_owned_bus.acquireOpen(*self->_bus_view, self->_bus_cfg);
-            if (!acq.has_value()) {
-                if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
-                    self->_cfg.coordinator->releaseTx();
-                    self->_coord_reserved = false;
+            i2s::BusHandle bus_h{};
+            if (self->usesSharedFullDuplexBus()) {
+                const auto acq_st = self->_cfg.coordinator->acquireSharedBus(*self->_bus_view, self->_bus_cfg, bus_h);
+                if (acq_st != LHAL_IF_V2_OK) {
+                    if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseTx();
+                        self->_coord_reserved = false;
+                    }
+                    return acq_st;
                 }
-                return detail::toStatus(acq.error());
-            }
-            // Shared-pin half-duplex boards require exclusive bus ownership so
-            // stop() can close and reset shared pins before switching direction.
-            if (self->isHalfDuplex() && !self->_owned_bus.owned()) {
-                (void)self->_owned_bus.close();
-                if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
-                    self->_cfg.coordinator->releaseTx();
-                    self->_coord_reserved = false;
+                self->_shared_bus_acquired = true;
+            } else {
+                const auto acq = self->_owned_bus.acquireOpen(*self->_bus_view, self->_bus_cfg);
+                if (!acq.has_value()) {
+                    if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseTx();
+                        self->_coord_reserved = false;
+                    }
+                    return detail::toStatus(acq.error());
                 }
-                return LHAL_IF_V2_BUSY;
+                // Shared-pin half-duplex boards require exclusive bus ownership so
+                // stop() can close and reset shared pins before switching direction.
+                if (self->isHalfDuplex() && !self->_owned_bus.owned()) {
+                    (void)self->_owned_bus.close();
+                    if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseTx();
+                        self->_coord_reserved = false;
+                    }
+                    return LHAL_IF_V2_BUSY;
+                }
+                bus_h = self->_owned_bus.handle();
             }
-            const auto bind_rc = self->_tx.bind(self->_owned_bus.handle());
+            const auto bind_rc = self->_tx.bind(bus_h);
             if (!bind_rc.has_value()) {
-                (void)self->_owned_bus.close();
-                if (self->_owned_bus.owned()) {
-                    self->_pending_close = true;
-                } else if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
-                    self->_cfg.coordinator->releaseTx();
-                    self->_coord_reserved = false;
+                if (self->_shared_bus_acquired && self->_cfg.coordinator != nullptr) {
+                    bool retained = false;
+                    (void)self->_cfg.coordinator->releaseSharedBus(&retained);
+                    if (retained) {
+                        self->_pending_close = true;
+                    } else {
+                        self->_shared_bus_acquired = false;
+                        if (self->_coord_reserved) {
+                            self->_cfg.coordinator->releaseTx();
+                            self->_coord_reserved = false;
+                        }
+                    }
+                } else {
+                    (void)self->_owned_bus.close();
+                    if (self->_owned_bus.owned()) {
+                        self->_pending_close = true;
+                    } else if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseTx();
+                        self->_coord_reserved = false;
+                    }
                 }
                 return detail::toStatus(bind_rc.error());
             }
@@ -491,6 +658,18 @@ private:
             }
             if (self->_tx.accessUnlockFailed() || !unbind_ok) {
                 self->_bus_faulted = true;
+            } else if (self->_shared_bus_acquired && self->_cfg.coordinator != nullptr) {
+                bool retained = false;
+                (void)self->_cfg.coordinator->releaseSharedBus(&retained);
+                if (retained) {
+                    self->_pending_close = true;
+                } else {
+                    self->_shared_bus_acquired = false;
+                    if (self->_coord_reserved) {
+                        self->_cfg.coordinator->releaseTx();
+                        self->_coord_reserved = false;
+                    }
+                }
             } else {
                 if (self->_bus_view != nullptr && (self->_owned_bus.valid() || self->_owned_bus.owned())) {
                     (void)self->_owned_bus.close();
@@ -746,6 +925,7 @@ private:
     bool _bus_faulted         = false;
     bool _pa_enabled          = false;
     bool _coord_reserved      = false;
+    bool _shared_bus_acquired = false;
     void* _owner_task         = nullptr;
     uint64_t _token           = 0u;
 };
@@ -849,6 +1029,17 @@ public:
             _pending_close = true;
         }
         if (!faulted && !still_owned) {
+            if (_shared_bus_acquired && _cfg.coordinator != nullptr) {
+                bool retained = false;
+                (void)_cfg.coordinator->releaseSharedBus(&retained);
+                if (retained) {
+                    _pending_close = true;
+                    _running.store(false, std::memory_order_release);
+                    _owner_task = nullptr;
+                    return;
+                }
+                _shared_bus_acquired = false;
+            }
             if (_coord_reserved && _cfg.coordinator != nullptr) {
                 _cfg.coordinator->releaseRx();
                 _coord_reserved = false;
@@ -893,6 +1084,7 @@ private:
         _pending_close       = false;
         _bus_faulted         = false;
         _coord_reserved      = false;
+        _shared_bus_acquired = false;
         _owner_task          = nullptr;
         _partial_rx_bytes    = 0u;
         _active_format       = {};
@@ -908,6 +1100,11 @@ private:
     bool isHalfDuplex() const noexcept
     {
         return _cfg.coordinator != nullptr && _cfg.coordinator->isHalfDuplexExclusive();
+    }
+
+    bool usesSharedFullDuplexBus() const noexcept
+    {
+        return _bus_view != nullptr && _cfg.coordinator != nullptr && !_cfg.coordinator->isHalfDuplexExclusive();
     }
 
     lhal_if_v2_status_t releaseRxAccessAndBus(lhal_if_v2_status_t first_err) noexcept
@@ -933,7 +1130,18 @@ private:
             _bus_faulted = true;
             return st != LHAL_IF_V2_OK ? st : LHAL_IF_V2_IO_ERROR;
         }
-        if (_bus_view != nullptr && (_owned_bus.valid() || _owned_bus.owned())) {
+        if (_shared_bus_acquired && _cfg.coordinator != nullptr) {
+            bool retained     = false;
+            const auto rel_st = _cfg.coordinator->releaseSharedBus(&retained);
+            if (rel_st != LHAL_IF_V2_OK && st == LHAL_IF_V2_OK) {
+                st = rel_st;
+            }
+            if (retained) {
+                _pending_close = true;
+                return st != LHAL_IF_V2_OK ? st : LHAL_IF_V2_BUSY;
+            }
+            _shared_bus_acquired = false;
+        } else if (_bus_view != nullptr && (_owned_bus.valid() || _owned_bus.owned())) {
             const auto close_rc = _owned_bus.close();
             if (!close_rc.has_value() && st == LHAL_IF_V2_OK) {
                 st = detail::toStatus(close_rc.error());
@@ -994,7 +1202,14 @@ private:
             return LHAL_IF_V2_IO_ERROR;
         }
         if (self->_pending_close) {
-            if (self->_owned_bus.valid() || self->_owned_bus.owned()) {
+            if (self->_shared_bus_acquired && self->_cfg.coordinator != nullptr) {
+                bool retained     = false;
+                const auto rel_st = self->_cfg.coordinator->releaseSharedBus(&retained);
+                if (retained) {
+                    return rel_st != LHAL_IF_V2_OK ? rel_st : LHAL_IF_V2_BUSY;
+                }
+                self->_shared_bus_acquired = false;
+            } else if (self->_owned_bus.valid() || self->_owned_bus.owned()) {
                 const auto close_rc = self->_owned_bus.close();
                 if (self->_owned_bus.owned()) {
                     return !close_rc.has_value() ? detail::toStatus(close_rc.error()) : LHAL_IF_V2_BUSY;
@@ -1015,30 +1230,58 @@ private:
         }
 
         if (self->_bus_view != nullptr) {
-            const auto acq = self->_owned_bus.acquireOpen(*self->_bus_view, self->_bus_cfg);
-            if (!acq.has_value()) {
-                if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
-                    self->_cfg.coordinator->releaseRx();
-                    self->_coord_reserved = false;
+            i2s::BusHandle bus_h{};
+            if (self->usesSharedFullDuplexBus()) {
+                const auto acq_st = self->_cfg.coordinator->acquireSharedBus(*self->_bus_view, self->_bus_cfg, bus_h);
+                if (acq_st != LHAL_IF_V2_OK) {
+                    if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseRx();
+                        self->_coord_reserved = false;
+                    }
+                    return acq_st;
                 }
-                return detail::toStatus(acq.error());
-            }
-            if (self->isHalfDuplex() && !self->_owned_bus.owned()) {
-                (void)self->_owned_bus.close();
-                if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
-                    self->_cfg.coordinator->releaseRx();
-                    self->_coord_reserved = false;
+                self->_shared_bus_acquired = true;
+            } else {
+                const auto acq = self->_owned_bus.acquireOpen(*self->_bus_view, self->_bus_cfg);
+                if (!acq.has_value()) {
+                    if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseRx();
+                        self->_coord_reserved = false;
+                    }
+                    return detail::toStatus(acq.error());
                 }
-                return LHAL_IF_V2_BUSY;
+                if (self->isHalfDuplex() && !self->_owned_bus.owned()) {
+                    (void)self->_owned_bus.close();
+                    if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseRx();
+                        self->_coord_reserved = false;
+                    }
+                    return LHAL_IF_V2_BUSY;
+                }
+                bus_h = self->_owned_bus.handle();
             }
-            const auto bind_rc = self->_rx.bind(self->_owned_bus.handle());
+            const auto bind_rc = self->_rx.bind(bus_h);
             if (!bind_rc.has_value()) {
-                (void)self->_owned_bus.close();
-                if (self->_owned_bus.owned()) {
-                    self->_pending_close = true;
-                } else if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
-                    self->_cfg.coordinator->releaseRx();
-                    self->_coord_reserved = false;
+                if (self->_shared_bus_acquired && self->_cfg.coordinator != nullptr) {
+                    bool retained = false;
+                    (void)self->_cfg.coordinator->releaseSharedBus(&retained);
+                    if (retained) {
+                        self->_pending_close = true;
+                    } else {
+                        self->_shared_bus_acquired = false;
+                        if (self->_coord_reserved) {
+                            self->_cfg.coordinator->releaseRx();
+                            self->_coord_reserved = false;
+                        }
+                    }
+                } else {
+                    (void)self->_owned_bus.close();
+                    if (self->_owned_bus.owned()) {
+                        self->_pending_close = true;
+                    } else if (self->_coord_reserved && self->_cfg.coordinator != nullptr) {
+                        self->_cfg.coordinator->releaseRx();
+                        self->_coord_reserved = false;
+                    }
                 }
                 return detail::toStatus(bind_rc.error());
             }
@@ -1062,6 +1305,18 @@ private:
             }
             if (self->_rx.accessUnlockFailed() || !unbind_ok) {
                 self->_bus_faulted = true;
+            } else if (self->_shared_bus_acquired && self->_cfg.coordinator != nullptr) {
+                bool retained = false;
+                (void)self->_cfg.coordinator->releaseSharedBus(&retained);
+                if (retained) {
+                    self->_pending_close = true;
+                } else {
+                    self->_shared_bus_acquired = false;
+                    if (self->_coord_reserved) {
+                        self->_cfg.coordinator->releaseRx();
+                        self->_coord_reserved = false;
+                    }
+                }
             } else {
                 if (self->_bus_view != nullptr && (self->_owned_bus.valid() || self->_owned_bus.owned())) {
                     (void)self->_owned_bus.close();
@@ -1228,6 +1483,7 @@ private:
     bool _pending_close       = false;
     bool _bus_faulted         = false;
     bool _coord_reserved      = false;
+    bool _shared_bus_acquired = false;
     void* _owner_task         = nullptr;
     uint64_t _token           = 0u;
 };
